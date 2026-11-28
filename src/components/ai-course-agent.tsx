@@ -1,0 +1,120 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
+import { summarizeCourseForAgent, type AgentMessage, type AgentReply } from "@/lib/course-ai-agent";
+
+type AgentJob = {
+  id: string; status: string; createdAt: string; error?: string; mode: string;
+  agentMessages?: AgentMessage[];
+  proposal?: { mode: "agent"; provider: string; model: string; reply: AgentReply };
+};
+
+export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }: {
+  currentDraft: Record<string, unknown>; provider: string; available?: boolean;
+  onUseBrief: (reply: AgentReply, mode: "idea" | "improve") => void;
+}) {
+  const [messages, setMessages] = useState<AgentMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [reply, setReply] = useState<AgentReply | null>(null);
+  const [jobs, setJobs] = useState<AgentJob[]>([]);
+  const [pendingId, setPendingId] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadJobs = useCallback(async () => {
+    try {
+      const response = await fetch("/api/course-ai/jobs");
+      if (!response.ok) return;
+      const data = await response.json() as { jobs?: AgentJob[] };
+      const agentJobs = (data.jobs || []).filter(job => job.mode === "agent");
+      setJobs(agentJobs);
+      if (!pendingId) return;
+      const job = agentJobs.find(item => item.id === pendingId);
+      if (job?.status === "completed" && job.proposal?.reply) {
+        setMessages([...(job.agentMessages || []), { role: "assistant", content: job.proposal.reply.reply }]);
+        setReply(job.proposal.reply);
+        setPendingId("");
+      } else if (job?.status === "failed") {
+        setMessages(job.agentMessages || []);
+        setError(job.error || "The agent could not finish. You can retry the saved request.");
+        setPendingId("");
+      }
+    } catch { /* A saved request can be reopened after the connection returns. */ }
+  }, [pendingId]);
+
+  useEffect(() => {
+    void loadJobs();
+    if (!pendingId) return;
+    const timer = window.setInterval(() => void loadJobs(), 3000);
+    return () => window.clearInterval(timer);
+  }, [loadJobs, pendingId]);
+
+  const busy = submitting || Boolean(pendingId);
+  const send = async () => {
+    const content = input.trim();
+    if (!content || busy) return;
+    const next: AgentMessage[] = [...messages, { role: "user" as const, content }].slice(-12);
+    setMessages(next); setInput(""); setReply(null); setError(""); setSubmitting(true);
+    try {
+      const response = await fetch("/api/course-ai/agent", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ provider, messages: next, summary: summarizeCourseForAgent(currentDraft) }),
+      });
+      const data = await response.json() as { job?: { id: string }; error?: string };
+      if (!response.ok || !data.job) throw new Error(data.error || "The request could not be saved.");
+      setPendingId(data.job.id);
+    } catch (e) {
+      setInput(content);
+      setMessages(messages);
+      setError(e instanceof Error ? e.message : "The request could not be saved.");
+    } finally { setSubmitting(false); }
+  };
+
+  const openJob = (job: AgentJob) => {
+    setError(""); setReply(null);
+    setMessages(job.agentMessages || []);
+    if (job.status === "completed" && job.proposal?.reply) {
+      setMessages([...(job.agentMessages || []), { role: "assistant", content: job.proposal.reply.reply }]);
+      setReply(job.proposal.reply);
+    } else if (job.status === "queued" || job.status === "running") setPendingId(job.id);
+    else if (job.status === "failed") setError(job.error || "The saved request did not finish.");
+  };
+
+  const retry = async (id: string) => {
+    setSubmitting(true); setError("");
+    try {
+      const response = await fetch("/api/course-ai/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+      const data = await response.json() as { job?: { id: string }; error?: string };
+      if (!response.ok || !data.job) throw new Error(data.error || "The request could not be retried.");
+      setPendingId(data.job.id);
+    } catch (e) { setError(e instanceof Error ? e.message : "The request could not be retried."); }
+    finally { setSubmitting(false); }
+  };
+
+  return <section className="course-agent" aria-labelledby="course-agent-title">
+    <header><span className="course-agent-icon"><Sparkles aria-hidden="true" /></span><div><p className="eyebrow">OPTIONAL DESIGN ASSISTANT</p><h3 id="course-agent-title">AI Course Design Agent</h3><p>Tell the agent what you want to teach. It can ask questions, suggest a structure and prepare a brief for your review. To start a separate course, choose New course above first.</p></div></header>
+    <p className="course-agent-notice">Your messages and a summary of the open course are sent to the selected AI provider. The summary includes the course title, description, audience, outcomes, section names and content counts. Avoid including learner personal information. Requests are saved to your facilitator account.</p>
+    {available === false && <p className="course-agent-notice" role="status">An AI provider needs to be configured before the agent can respond. Manual course design is still available.</p>}
+    <div className="course-agent-conversation" aria-live="polite" aria-relevant="additions text">
+      {messages.length === 0 && <div className="course-agent-message assistant"><b>Course Design Agent</b><p>What course would you like to create or improve? Include the learners, purpose and any requirements you already know.</p></div>}
+      {messages.map((message, index) => <div className={`course-agent-message ${message.role}`} key={`${index}-${message.role}`}><b>{message.role === "user" ? "You" : "Course Design Agent"}</b><p>{message.content}</p></div>)}
+      {busy && <p role="status">The agent is preparing a saved response…</p>}
+    </div>
+    {error && <p className="course-agent-error" role="alert">{error}</p>}
+    <form onSubmit={event => { event.preventDefault(); void send(); }}>
+      <label htmlFor="course-agent-message">Your message</label>
+      <textarea id="course-agent-message" maxLength={3000} value={input} onChange={event => setInput(event.target.value)} placeholder="For example: Help me plan a six-week CPD course for procurement officers in Ghana." />
+      <div className="studio-inline-actions"><button type="submit" disabled={busy || !input.trim() || available === false}>{busy ? "Waiting for the agent…" : "Ask the agent"}</button><button type="button" disabled={busy} onClick={() => { setMessages([]); setReply(null); setInput(""); setError(""); }}>Start a new conversation</button></div>
+    </form>
+    {reply && <div className="course-agent-brief">
+      <h4>Suggested course brief</h4>
+      <dl><div><dt>Course</dt><dd>{reply.title || "To be decided"}</dd></div><div><dt>Audience</dt><dd>{reply.audience || "To be decided"}</dd></div><div><dt>Learning goals</dt><dd>{reply.goals || "To be decided"}</dd></div><div><dt>Level and duration</dt><dd>{reply.level || "To be decided"}{reply.durationHours ? ` · ${reply.durationHours} hours` : ""}</dd></div><div><dt>Delivery and award</dt><dd>{reply.deliveryMode || "To be decided"}{reply.awardType ? ` · ${reply.awardType}` : ""}</dd></div></dl>
+      {reply.recommendations.length > 0 && <><h4>Recommendations to review</h4><ul>{reply.recommendations.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+      <p>Check and edit the brief below. Nothing is added to the course until you review and apply a separate proposal.</p>
+      <div className="studio-inline-actions"><button type="button" onClick={() => onUseBrief(reply, "idea")}>Use brief to plan an outline</button><button type="button" onClick={() => onUseBrief(reply, "improve")}>Use suggestions to improve this draft</button></div>
+      {reply.awardType === "Programme course" && <p>Programme structure, credits and awards remain subject to academic approval in programme governance.</p>}
+    </div>}
+    {jobs.length > 0 && <details className="course-agent-saved"><summary>Saved agent requests</summary>{jobs.slice(0, 8).map(job => <div className="course-agent-saved-row" key={job.id}><span>{new Date(`${job.createdAt.replace(" ", "T")}Z`).toLocaleString()} · {job.status}</span><button type="button" disabled={busy} onClick={() => openJob(job)}>Open</button>{job.status === "failed" && <button type="button" disabled={busy} onClick={() => void retry(job.id)}>Retry</button>}</div>)}</details>}
+  </section>;
+}

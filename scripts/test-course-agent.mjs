@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createHmac } from 'node:crypto';
+import { spawn, execFileSync } from 'node:child_process';
+
+const project=resolve(process.env.TEST_PRODUCTION_PROJECT||'.');
+const directory=mkdtempSync(join(tmpdir(),'ucc-browser-test-agent-'));
+const port=Number(process.env.TEST_PORT||3115),origin=`http://127.0.0.1:${port}`,secret='isolated-course-agent-test';
+const preload=join(directory,'mock-provider.mjs'),capture=join(directory,'provider-request.json');
+writeFileSync(preload, `import { writeFileSync } from 'node:fs';
+const original=globalThis.fetch;
+globalThis.fetch=async (url,options)=>{
+  if(String(url)==='https://api.openai.com/v1/responses'){
+    writeFileSync(process.env.AGENT_TEST_CAPTURE,String(options.body));
+    return Response.json({output_text:JSON.stringify({reply:'What skills should the participants demonstrate?',title:'Ghana procurement practice',idea:'Practical procurement for officers in Ghana.',audience:'Procurement officers',goals:'Evaluate evidence',level:'applied',durationHours:24,deliveryMode:'asynchronous',awardType:'CPD',sectionCount:4,recommendations:['Use workplace cases.']}),usage:{input_tokens:20,output_tokens:30}});
+  }
+  return original(url,options);
+};`);
+const env={...process.env,DATA_DIR:directory,SQLITE_PATH:join(directory,'test.sqlite'),AUTH_SECRET:secret,NODE_ENV:'production',DEMONSTRATION_FULL_FUNCTIONALITY:'true',NEXT_PUBLIC_APP_URL:origin,AUTO_BACKUP_ENABLED:'false',PORT:String(port),HOSTNAME:'127.0.0.1'};
+for(const key of Object.keys(env))if(/^(OPENAI_|GOOGLE_|RESEND_|GMAIL_|SMTP_)/.test(key)||key==='SUPPORT_EMAIL')delete env[key];
+execFileSync(process.execPath,['--import','tsx','scripts/seed-native-test.ts'],{env,stdio:'pipe'});
+env.OPENAI_API_KEY='isolated-mock-only';env.AGENT_TEST_CAPTURE=capture;env.NODE_OPTIONS=`--import=${pathToFileURL(preload).href}`;
+cpSync(join(project,'public'),join(project,'.next/standalone/public'),{recursive:true});
+cpSync(join(project,'.next/static'),join(project,'.next/standalone/.next/static'),{recursive:true});
+const server=spawn(process.execPath,[join(project,'.next/standalone/server.js')],{env,stdio:['ignore','pipe','pipe']});
+let logs='';server.stdout.on('data',data=>logs+=data);server.stderr.on('data',data=>logs+=data);
+const cookie=name=>{const body=Buffer.from(JSON.stringify({email:`${name}@example.test`,fullName:`Test ${name}`,expiresAt:Date.now()+3600000,version:3,sessionVersion:1})).toString('base64url');return `${body}.${createHmac('sha256',secret).update(body).digest('base64url')}`;};
+async function api(name,path,body,method='POST',requestOrigin=origin){const response=await fetch(origin+path,{method:body?method:'GET',headers:{cookie:`ucc_render_session=${cookie(name)}`,origin:requestOrigin,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {response,data:await response.json()};}
+const checks=[];
+const summary={title:'Procurement course',description:'Practical decision-making',audience:'Officers',outcomes:['Evaluate evidence'],sections:[{title:'Evidence',description:'Assess sources',learningBlocks:2}],activityCount:1,assessmentQuestionCount:1};
+const request={provider:'auto',messages:[{role:'user',content:'Help me plan a CPD course for procurement officers in Ghana.'}],summary};
+try {
+  let ready=false;for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health/live')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert.ok(ready,'production server starts');
+  let result=await api('learner','/api/course-ai/agent',request);assert.equal(result.response.status,403);
+  result=await api('owner','/api/course-ai/agent',request,'POST','https://example.invalid');assert.equal(result.response.status,403);
+  result=await api('owner','/api/course-ai/agent',{...request,summary:{...summary,learnerEmail:'private@example.test'}});assert.equal(result.response.status,400);
+  checks.push('Agent requests enforce facilitator access, origin checks and the summary privacy boundary');
+  const before=(await api('owner','/api/courses?code=E2E-NATIVE')).data;
+  result=await api('admin','/api/course-ai/jobs',{dailyLimit:1},'PATCH');assert.equal(result.response.status,200);
+  result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,202,JSON.stringify(result.data));const id=result.data.job.id;
+  let job;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');job=list.data.jobs.find(item=>item.id===id);if(job?.status==='completed'||job?.status==='failed')break;await new Promise(r=>setTimeout(r,100));}
+  assert.equal(job?.status,'completed',job?.error);assert.equal(job.proposal.reply.awardType,'CPD');assert.equal(job.agentMessages[0].content,request.messages[0].content);
+  const providerRequest=JSON.parse(readFileSync(capture,'utf8'));assert.equal(providerRequest.text.format.name,'course_agent');assert.match(providerRequest.input,/procurement officers/i);
+  checks.push('A saved conversation produces a structured agent reply through a simulated provider');
+  result=await api('outsider','/api/course-ai/jobs');assert.ok(!result.data.jobs.some(item=>item.id===id));
+  result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,429);
+  assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
+  checks.push('Saved agent requests are owner-only, share AI usage limits and never modify the course');
+  console.log(JSON.stringify({passed:checks.length,checks,liveAi:'No. The provider was simulated.'}));
+} catch(error) {console.error(logs.slice(-4000));throw error;}
+finally {server.kill('SIGTERM');}

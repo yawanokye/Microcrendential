@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createHmac } from 'node:crypto';
+import { spawn, execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+const require=createRequire(import.meta.url);let playwright;try{playwright=require('playwright');}catch{playwright=require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES+'/playwright');}
+const project=resolve(process.env.TEST_PRODUCTION_PROJECT||'.'),directory=mkdtempSync(join(tmpdir(),'ucc-browser-test-agent-'));
+const port=Number(process.env.TEST_PORT||3116),origin=`http://127.0.0.1:${port}`,secret='isolated-agent-browser-test';
+const env={...process.env,DATA_DIR:directory,SQLITE_PATH:join(directory,'test.sqlite'),AUTH_SECRET:secret,NODE_ENV:'production',DEMONSTRATION_FULL_FUNCTIONALITY:'true',NEXT_PUBLIC_APP_URL:origin,AUTO_BACKUP_ENABLED:'false',PORT:String(port),HOSTNAME:'127.0.0.1'};
+for(const key of Object.keys(env))if(/^(OPENAI_|GOOGLE_|RESEND_|GMAIL_|SMTP_)/.test(key)||key==='SUPPORT_EMAIL')delete env[key];
+execFileSync(process.execPath,['--import','tsx','scripts/seed-native-test.ts'],{env,stdio:'pipe'});
+cpSync(join(project,'public'),join(project,'.next/standalone/public'),{recursive:true});cpSync(join(project,'.next/static'),join(project,'.next/standalone/.next/static'),{recursive:true});
+const server=spawn(process.execPath,[join(project,'.next/standalone/server.js')],{env,stdio:['ignore','pipe','pipe']});let logs='';server.stdout.on('data',d=>logs+=d);server.stderr.on('data',d=>logs+=d);
+const cookie=name=>{const body=Buffer.from(JSON.stringify({email:`${name}@example.test`,fullName:`Test ${name}`,expiresAt:Date.now()+3600000,version:3,sessionVersion:1})).toString('base64url');return `${body}.${createHmac('sha256',secret).update(body).digest('base64url')}`;};
+const checks=[],errors=[];let browser;
+try {
+  let ready=false;for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health/live')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert.ok(ready);
+  browser=await playwright.chromium.launch({headless:true,executablePath:process.env.TEST_CHROMIUM_EXECUTABLE||playwright.chromium.executablePath(),args:process.env.TEST_CHROMIUM_EXECUTABLE?['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']:[]});
+  const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'ucc_render_session',value:cookie('owner'),url:origin}]);const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  let agentRequest;
+  await page.route('**/api/course-ai/design',route=>route.request().method()==='GET'?route.fulfill({json:{available:true,providers:[{id:'openai',label:'Simulated',configured:true,model:'test'}]}}):route.continue());
+  await page.route('**/api/course-ai/agent',route=>{agentRequest=route.request().postDataJSON();return route.fulfill({status:202,json:{job:{id:'browser-agent',status:'queued'}}});});
+  await page.route('**/api/course-ai/jobs',async route=>{if(route.request().method()!=='GET')return route.continue();const response=await route.fetch(),data=await response.json();if(agentRequest)data.jobs.unshift({id:'browser-agent',mode:'agent',status:'completed',createdAt:'2026-11-20 12:00:00',agentMessages:agentRequest.messages,proposal:{mode:'agent',provider:'openai',model:'simulated',reply:{reply:'Who is the course for?',title:'Practical procurement',idea:'A course on responsible procurement decisions in Ghana.',audience:'Procurement officers',goals:'Evaluate procurement evidence',level:'applied',durationHours:24,deliveryMode:'asynchronous',awardType:'CPD',sectionCount:4,recommendations:['Add a workplace case.']}}});return route.fulfill({response,json:data});});
+  await page.goto(origin+'/facilitator-studio');await page.getByRole('heading',{name:'Build a quality-assured microcredential'}).waitFor();
+  await page.getByRole('button',{name:/Use the AI Course Design Agent/}).click();const agent=page.locator('.course-agent');await agent.getByRole('heading',{name:'AI Course Design Agent'}).waitFor();
+  await agent.getByLabel('Your message').fill('Help me plan a CPD course for procurement officers in Ghana.');await agent.getByRole('button',{name:'Ask the agent'}).click();await agent.getByText('Who is the course for?',{exact:true}).waitFor();
+  assert.ok(!JSON.stringify(agentRequest.summary).includes('correctAnswer'));await agent.getByRole('button',{name:'Use brief to plan an outline'}).click();
+  assert.equal(await page.getByLabel('Audience',{exact:true}).inputValue(),'Procurement officers');assert.equal(await page.getByLabel('Learning goals',{exact:true}).inputValue(),'Evaluate procurement evidence');
+  checks.push('The agent conversation produces an editable outline brief without changing the course');
+  await agent.getByRole('button',{name:'Use suggestions to improve this draft'}).click();assert.match(await page.getByLabel('What should be improved?').inputValue(),/workplace case/i);
+  await agent.getByText('Saved agent requests').click();assert.ok(await agent.getByRole('button',{name:'Open',exact:true}).count()>0);checks.push('Facilitators can prepare draft improvements and reopen saved conversations');
+  await page.getByText('Saved AI requests and results',{exact:true}).click();const saved=page.locator('.ai-course-designer .studio-library-item');
+  await saved.filter({hasText:'outline'}).getByRole('button',{name:'Review saved proposal'}).click();let dialog=page.getByRole('dialog');
+  let titles=dialog.getByLabel('Section title');assert.equal(await titles.nth(0).inputValue(),'Evaluate evidence');await dialog.getByRole('button',{name:'Move Evaluate evidence down'}).click();titles=dialog.getByLabel('Section title');assert.equal(await titles.nth(0).inputValue(),'Apply criteria');await dialog.getByRole('button',{name:'Keep current draft'}).click();
+  const existingTitle=await page.locator('.studio-command-bar h2').innerText();await saved.filter({hasText:'lessons'}).getByRole('button',{name:'Review saved proposal'}).click();dialog=page.getByRole('dialog');
+  await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
+  checks.push('Facilitators can reorder an outline, preserve an existing course and undo approved draft changes');
+  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));assert.deepEqual(errors,[]);checks.push('Agent controls render without page errors or horizontal overflow on a phone');
+  console.log(JSON.stringify({passed:checks.length,checks,liveAi:'No. The provider was simulated.'}));
+}catch(error){console.error(logs.slice(-4000));throw error;}finally{await browser?.close();server.kill('SIGTERM');}

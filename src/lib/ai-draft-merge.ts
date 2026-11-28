@@ -1,5 +1,5 @@
 import type { CourseAiProposal } from "./course-ai";
-import type { CourseDesign, CourseMaterialRecord } from "./course-design";
+import { defaultCourseDesign, type CourseDesign, type CourseMaterialRecord } from "./course-design";
 import type { StructuredLearningActivity } from "./structured-learning-activities";
 export type StudioAiSnapshot = {
   title: string; code: string; discipline: string; description: string; design: CourseDesign;
@@ -8,6 +8,14 @@ export type StudioAiSnapshot = {
   gateRequired: boolean; questionLimit: number; certificateEnabled: boolean;
 };
 export type AiChangeSelection = { overview: boolean; materials: boolean; questions: boolean; activities: boolean };
+/** A generated course must not silently replace a saved course or work already in the editor. */
+export function hasExistingStudioWork(draft: Record<string, unknown>, saved = false) {
+  const assessment = draft.assessmentConfig && typeof draft.assessmentConfig === "object" ? draft.assessmentConfig as Record<string, unknown> : {};
+  return Boolean(saved || String(draft.title || "").trim() || String(draft.code || "").trim() || String(draft.description || "").trim()
+    || (draft.design && JSON.stringify(draft.design) !== JSON.stringify(defaultCourseDesign()))
+    || (Array.isArray(draft.materials) && draft.materials.length) || (Array.isArray(draft.activities) && draft.activities.length)
+    || (Array.isArray(assessment.questions) && assessment.questions.length) || (Array.isArray(assessment.questionFiles) && assessment.questionFiles.length));
+}
 /** Improvement appends selected teaching content with fresh IDs. Settings and previous approvals survive. */
 export function mergeAiDraft(current: StudioAiSnapshot, proposal: CourseAiProposal["draft"], select: AiChangeSelection): StudioAiSnapshot {
   const result = structuredClone(current);

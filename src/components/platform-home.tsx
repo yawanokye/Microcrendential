@@ -26,7 +26,7 @@ import { LtiAdministration } from "@/components/lti-administration";
 import { externalActivityIssues } from "@/lib/lti-types";
 import { InteractivePlayer } from "@/components/interactive-player";
 import { gradeInteractive, interactiveLabels } from "@/lib/interactive-activities";
-import { mergeAiDraft, type StudioAiSnapshot } from "@/lib/ai-draft-merge";
+import { hasExistingStudioWork, mergeAiDraft, type StudioAiSnapshot } from "@/lib/ai-draft-merge";
 import type { StructuredLearningActivity } from "@/lib/structured-learning-activities";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
@@ -1894,9 +1894,17 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   const undoStudioChange = () => { const previous=studioUndo.at(-1);if(!previous)return;restoreSnapshot(previous.snapshot);setDraftId(previous.draftId);setRevisionId(previous.revisionId);setDraftVersion(previous.version);setDraftStatus(previous.status);setStudioUndo(items=>items.slice(0,-1));toast.success("Previous studio state restored. Save the draft when ready."); };
   const applyAiProposal = (draft:CourseAiProposal["draft"],meta:CourseAiMeta) => {
     rememberStudio();
-    if(meta.mode==="improve") restoreSnapshot(mergeAiDraft(studioSnapshot(),draft,meta.selection));
-    else { setDraftId(null);setRevisionId(null);setDraftVersion(1);setDraftStatus("new");restoreSnapshot({...draft,assessmentConfig:{...draft.assessmentConfig,questions:draft.assessmentConfig.questions.map(q=>({...q,approved:false,previewed:false}))}}); }
-    setContentSectionId(draft.design.sections[0]?.id||"section-1");setAuthoringMethod("ai");setLearnerPreviewOpen(false);setIllustrativeTemplateLoaded(false);
+    const current=studioSnapshot();
+    const preserve=meta.mode==="improve"||hasExistingStudioWork(current as unknown as Record<string,unknown>,Boolean(draftId||revisionId));
+    const next=preserve?mergeAiDraft(current,draft,meta.selection):{
+      ...draft,
+      design:{...draft.design,priceGhs:current.design.priceGhs,certificateFeeGhs:current.design.certificateFeeGhs,certificate:current.design.certificate,delivery:current.design.delivery,assurance:current.design.assurance},
+      assessmentModes:current.assessmentModes,gateRequired:current.gateRequired,certificateEnabled:current.certificateEnabled,
+      questionLimit:Math.max(current.questionLimit,draft.assessmentConfig.questions.length),
+      assessmentConfig:{...draft.assessmentConfig,passMark:current.assessmentConfig.passMark,attempts:current.assessmentConfig.attempts,questionFiles:current.assessmentConfig.questionFiles,questions:draft.assessmentConfig.questions.map(q=>({...q,approved:false,previewed:false}))},
+    };
+    restoreSnapshot(next);
+    setContentSectionId(next.design.sections[0]?.id||"section-1");setAuthoringMethod("ai");setLearnerPreviewOpen(false);setIllustrativeTemplateLoaded(false);
     if(meta.suggestions[0]){setQuery(meta.suggestions[0].openResourceQuery);setYoutubeSearchUrl(meta.suggestions[0].youtubeSearchUrl);}
   };
   const hydrateStudioCourse = (editable: StudioDraft, originalStatus = editable.status) => {
@@ -2451,11 +2459,11 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
         <header><div><p className="eyebrow">COURSE DESIGN METHOD</p><h2>Choose how you want to build or import this course</h2><p>Both methods populate the same six-stage Course Studio. You can switch methods without publishing or deleting the course currently open.</p></div><span><ShieldCheck /> Facilitator verification and formal UCC committee approval always apply</span></header>
         <div className="course-authoring-options">
           <button type="button" className={authoringMethod === "manual" ? "active" : ""} aria-pressed={authoringMethod === "manual"} onClick={() => setAuthoringMethod("manual")}><span><Pencil /></span><div><b>Design or import manually</b><p>Start with the guided blank course or import PDF, PowerPoint, Word and text-based manuals. Normal text extraction is used first; scanned/image-based documents use AI extraction only when needed.</p><small>All six stages remain fully editable</small></div><CheckCircle2 /></button>
-          <button type="button" className={authoringMethod === "ai" ? "active" : ""} aria-pressed={authoringMethod === "ai"} onClick={() => setAuthoringMethod("ai")}><span><Sparkles /></span><div><b>Use AI assistance</b><p>Generate from an idea, manual, video or audio, or ask AI to improve the draft currently open.</p><small>Nothing is applied before your approval</small></div><CheckCircle2 /></button>
+          <button type="button" className={authoringMethod === "ai" ? "active" : ""} aria-pressed={authoringMethod === "ai"} onClick={() => setAuthoringMethod("ai")}><span><Sparkles /></span><div><b>Use the AI Course Design Agent</b><p>Discuss your course with the agent, then generate an outline or improve the draft using your idea, manual, video or audio.</p><small>Nothing is applied before your approval</small></div><CheckCircle2 /></button>
         </div>
       </section>
 
-      <div className="studio-inline-actions"><button type="button" disabled={!studioUndo.length} onClick={undoStudioChange}><Undo2 /> Undo last studio change</button></div>{authoringMethod === "ai" ? <AiCourseDesigner currentDraft={studioSnapshot() as unknown as Record<string,unknown>} onApprove={applyAiProposal} onUseManual={() => setAuthoringMethod("manual")} /> : <section className="manual-import-card">
+      <div className="studio-inline-actions"><button type="button" disabled={!studioUndo.length} onClick={undoStudioChange}><Undo2 /> Undo last studio change</button></div>{authoringMethod === "ai" ? <AiCourseDesigner currentDraft={studioSnapshot() as unknown as Record<string,unknown>} hasSavedCourse={Boolean(draftId||revisionId)} onApprove={applyAiProposal} onUseManual={() => setAuthoringMethod("manual")} /> : <section className="manual-import-card">
         <div className="manual-import-icon"><Pencil /></div>
         <div><p className="eyebrow">MANUAL DESIGN OR IMPORT</p><h2>Build every stage yourself or extract an editable starting draft</h2><p>Use the blank guided Studio for full manual control, or import PDF, PowerPoint, DOCX, TXT, Markdown, HTML or RTF. Searchable files use local extraction first; scanned/image-based PDF or slide content falls back to AI document extraction so the result is still editable.</p><div className="manual-import-notes"><span><CheckCircle2 /> All six design stages</span><span><CheckCircle2 /> Self-enrolment and free by default</span><span><ShieldCheck /> Facilitator review remains compulsory</span></div></div>
         <div className="manual-import-actions"><button className="secondary-action" type="button" onClick={startNewCourse}><BookOpen /> Start a blank guided course</button><label><Upload /><b>{manualFile?.name ?? "Or choose a course manual"}</b><small>Supported document formats · maximum 25 MB</small><input type="file" accept=".pdf,.ppt,.pptx,.docx,.txt,.md,.html,.htm,.rtf" onChange={(event) => { setManualFile(event.target.files?.[0] ?? null); setManualImportInfo(""); }} /></label><button className="dialog-primary" disabled={!manualFile || importingManual} onClick={() => void createCourseFromManual()}>{importingManual ? "Extracting all course stages…" : "Import & extract"}</button></div>
