@@ -46,9 +46,23 @@ export const agentReplySchema = z.object({
   deliveryMode: z.enum(["", "asynchronous", "synchronous", "blended"]),
   awardType: z.enum(["", "Microcredential", "Participation", "Attendance", "CPD", "Programme course"]),
   sectionCount: z.number().int().min(0).max(12),
-  recommendations: z.array(z.string().min(1).max(700)).max(6),
+  // Providers can return more than six useful suggestions. The response-token
+  // limit bounds their size, so do not reject the entire brief over their count.
+  recommendations: z.array(z.string().trim().min(1)),
 });
 export type AgentReply = z.infer<typeof agentReplySchema>;
+
+export const AGENT_RESPONSE_ERROR = "The AI response could not be processed. Your request is saved. Use Retry in Saved agent requests, or adjust your message and try again.";
+
+/** Older saved jobs may contain raw validation details instead of a useful message. */
+export function friendlyAgentError(error?: string | null) {
+  if (!error) return AGENT_RESPONSE_ERROR;
+  try {
+    const details: unknown = JSON.parse(error);
+    if (Array.isArray(details) && details.some(item => item && typeof item === "object" && "code" in item && "path" in item)) return AGENT_RESPONSE_ERROR;
+  } catch { /* Ordinary provider errors are already human-readable. */ }
+  return error;
+}
 
 // Both providers use this schema. Empty values represent information still to ask for.
 export const agentResponseJsonSchema = {
