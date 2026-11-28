@@ -27,9 +27,9 @@ try {
   await page.getByRole('button',{name:/Use the AI Course Design Agent/}).click();const agent=page.locator('.course-agent');await agent.getByRole('heading',{name:'AI Course Design Agent'}).waitFor();
   await agent.getByLabel('Your message').fill('Help me plan a CPD course for procurement officers in Ghana.');await agent.getByRole('button',{name:'Ask the agent'}).click();await agent.getByText('Who is the course for?',{exact:true}).waitFor();
   assert.ok(!JSON.stringify(agentRequest.summary).includes('correctAnswer'));await agent.getByRole('button',{name:'Use brief to plan an outline'}).click();
-  assert.equal(await page.getByLabel('Audience',{exact:true}).inputValue(),'Procurement officers');assert.equal(await page.getByLabel('Learning goals',{exact:true}).inputValue(),'Evaluate procurement evidence');
+  assert.equal(await page.getByLabel('Audience',{exact:true}).inputValue(),'Procurement officers');assert.equal(await page.getByLabel(/Learning goals/).inputValue(),'Evaluate procurement evidence');
   checks.push('The agent conversation produces an editable outline brief without changing the course');
-  await agent.getByRole('button',{name:'Use suggestions to improve this draft'}).click();assert.match(await page.getByLabel('What should be improved?').inputValue(),/workplace case/i);
+  await agent.getByRole('button',{name:'Use suggestions to improve this draft'}).click();assert.match(await page.getByLabel(/What should be improved/).inputValue(),/workplace case/i);
   await agent.getByText('Saved agent requests').click();assert.ok(await agent.getByRole('button',{name:'Open',exact:true}).count()>0);checks.push('Facilitators can prepare draft improvements and reopen saved conversations');
   await page.getByText('Saved AI requests and results',{exact:true}).click();const saved=page.locator('.ai-course-designer .studio-library-item');
   await saved.filter({hasText:'outline'}).getByRole('button',{name:'Review saved proposal'}).click();let dialog=page.getByRole('dialog');
