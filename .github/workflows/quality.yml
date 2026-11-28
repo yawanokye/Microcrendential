@@ -24,6 +24,7 @@ jobs:
       - run: npm run pilot:check
       - run: npm run test:lti:api
       - run: npm run test:api
+      - run: npm run test:agent:api
       - name: Install browser test dependencies
         run: npm install --prefix "$RUNNER_TEMP/ucc-browser-tools" --no-save --ignore-scripts playwright@1.55.0
       - name: Locate the runner browser
@@ -43,5 +44,11 @@ jobs:
         env:
           CODEX_PRIMARY_RUNTIME_NODE_MODULES: ${{ runner.temp }}/ucc-browser-tools/node_modules
         run: npm run test:browser
-      - name: Require both browser checks to pass
-        run: test "${{ steps.discovery.outcome }}" = success && test "${{ steps.learner.outcome }}" = success
+      - name: Check the course design agent in a browser
+        id: agent
+        continue-on-error: true
+        env:
+          CODEX_PRIMARY_RUNTIME_NODE_MODULES: ${{ runner.temp }}/ucc-browser-tools/node_modules
+        run: npm run test:agent:browser
+      - name: Require browser checks to pass
+        run: test "${{ steps.discovery.outcome }}" = success && test "${{ steps.learner.outcome }}" = success && test "${{ steps.agent.outcome }}" = success

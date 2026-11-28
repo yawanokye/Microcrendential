@@ -1180,3 +1180,30 @@
 .studio-choice-editor label {min-width:0;flex:1;}
 .studio-choice-editor button {margin-bottom:10px;}
 @media(max-width:700px){.ai-course-designer>header {grid-template-columns:1fr;}.studio-activity-item {padding:12px;}}
+
+/* Conversational course design is optional and never applies changes on its own. */
+.course-agent { display:grid; gap:16px; padding:22px; border:1px solid #aacfc5; border-radius:14px; background:#fff; }
+.course-agent > header { display:flex; gap:14px; align-items:flex-start; }
+.course-agent-icon { display:grid; place-items:center; flex:0 0 42px; height:42px; border-radius:12px; color:#fff; background:#176b60; }
+.course-agent h3,.course-agent h4 { margin:2px 0 7px; color:#123d50; }
+.course-agent h3 { font-size:20px; }
+.course-agent h4 { font-size:16px; }
+.course-agent .course-agent-notice { padding:12px; border-radius:8px; background:#f0f6f7; color:#294c58; font-size:14px; }
+.course-agent-conversation { display:grid; gap:10px; max-height:380px; overflow:auto; padding:4px; }
+.course-agent-message { max-width:90%; padding:12px 14px; border-radius:10px; background:#edf6f4; color:#163f48; }
+.course-agent-message.user { justify-self:end; background:#edf3fb; }
+.course-agent-message b { font-size:14px; }
+.course-agent-message p { white-space:pre-wrap; overflow-wrap:anywhere; color:#163f48; }
+.course-agent form { display:grid; gap:8px; }
+.course-agent form label { font-size:14px; font-weight:700; color:#244b59; }
+.course-agent-brief { display:grid; gap:10px; padding:16px; border:1px solid #d4e4e1; border-radius:10px; }
+.course-agent-brief dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:0; }
+.course-agent-brief dt { font-weight:700; color:#163f48; }
+.course-agent-brief dd { margin:3px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.course-agent-brief ul { margin:0; padding-left:22px; }
+.course-agent-error { color:#9c2c26!important; }
+.course-agent-saved { border-top:1px solid #dce9e6; padding-top:12px; }
+.course-agent-saved summary { cursor:pointer; font-weight:700; }
+.course-agent-saved-row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding-top:10px; }
+.course-agent-saved-row button { min-height:40px; padding:8px 12px; border:1px solid #9db5c6; border-radius:7px; background:#edf5fa; color:#143a52; }
+@media(max-width:700px) { .course-agent { padding:14px; } .course-agent-brief dl { grid-template-columns:1fr; } .course-agent-message { max-width:100%; } }

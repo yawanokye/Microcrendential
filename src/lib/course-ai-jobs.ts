@@ -1,5 +1,5 @@
 import { getRawDb } from "@/db/raw";
-import { generateCourseAiProposal, type CourseAiProposal, type GenerateInput } from "./course-ai";
+import { generateCourseAiProposal, generateCourseAgentTurn, type CourseAiProposal, type GenerateInput } from "./course-ai";
 import { checkAiVerification } from "./course-ai-verification";
 import { approvedCourseOutline, inputForSection, combineSectionProposals } from "./course-ai-sections";
 export function ensureAiTables() {
@@ -55,7 +55,10 @@ export async function processCourseAiJob(id: string) {
   const input = JSON.parse(row.input_json) as GenerateInput;
   let sectionIndex: number | undefined;
   try {
-    if (input.generationStrategy === "sectioned") {
+    if (input.mode === "agent") {
+      const turn = await generateCourseAgentTurn(input);
+      await db.prepare("UPDATE course_ai_jobs SET status='completed',proposal_json=?,input_tokens=?,output_tokens=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease=? AND status='running'").bind(JSON.stringify(turn),turn.usage.inputTokens,turn.usage.outputTokens,id,lease).run();
+    } else if (input.generationStrategy === "sectioned") {
       const section = await db.prepare("SELECT section_index FROM course_ai_job_sections WHERE job_id=? AND status!='completed' ORDER BY section_index LIMIT 1").bind(id).first<{section_index:number}>();
       if (section) {
         sectionIndex = section.section_index;
