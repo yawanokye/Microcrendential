@@ -12,10 +12,13 @@ const port=Number(process.env.TEST_PORT||3115),origin=`http://127.0.0.1:${port}`
 const preload=join(directory,'mock-provider.mjs'),capture=join(directory,'provider-request.json');
 writeFileSync(preload, `import { writeFileSync } from 'node:fs';
 const original=globalThis.fetch;
+let failedOnce=false;
 globalThis.fetch=async (url,options)=>{
   if(String(url)==='https://api.openai.com/v1/responses'){
     writeFileSync(process.env.AGENT_TEST_CAPTURE,String(options.body));
-    return Response.json({output_text:JSON.stringify({reply:'What skills should the participants demonstrate?',title:'Ghana procurement practice',idea:'Practical procurement for officers in Ghana.',audience:'Procurement officers',goals:'Evaluate evidence',level:'applied',durationHours:24,deliveryMode:'asynchronous',awardType:'CPD',sectionCount:4,recommendations:['Use workplace cases.']}),usage:{input_tokens:20,output_tokens:30}});
+    const invalid=String(options.body).includes('invalid-format-request')&&!failedOnce;
+    if(invalid)failedOnce=true;
+    return Response.json({output_text:JSON.stringify({reply:'What skills should the participants demonstrate?',title:'Ghana procurement practice',idea:'Practical procurement for officers in Ghana.',audience:'Procurement officers',goals:'Evaluate evidence',level:'applied',durationHours:invalid?'twenty-four':24,deliveryMode:'asynchronous',awardType:'CPD',sectionCount:4,recommendations:Array.from({length:12},(_,index)=>\`Suggestion \${index+1}\`)}),usage:{input_tokens:20,output_tokens:30}});
   }
   return original(url,options);
 };`);
@@ -39,13 +42,20 @@ try {
   result=await api('owner','/api/course-ai/agent',{...request,summary:{...summary,learnerEmail:'private@example.test'}});assert.equal(result.response.status,400);
   checks.push('Agent requests enforce facilitator access, origin checks and the summary privacy boundary');
   const before=(await api('owner','/api/courses?code=E2E-NATIVE')).data;
-  result=await api('admin','/api/course-ai/jobs',{dailyLimit:1},'PATCH');assert.equal(result.response.status,200);
+  result=await api('admin','/api/course-ai/jobs',{dailyLimit:3},'PATCH');assert.equal(result.response.status,200);
   result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,202,JSON.stringify(result.data));const id=result.data.job.id;
   let job;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');job=list.data.jobs.find(item=>item.id===id);if(job?.status==='completed'||job?.status==='failed')break;await new Promise(r=>setTimeout(r,100));}
-  assert.equal(job?.status,'completed',job?.error);assert.equal(job.proposal.reply.awardType,'CPD');assert.equal(job.agentMessages[0].content,request.messages[0].content);
+  assert.equal(job?.status,'completed',job?.error);assert.equal(job.proposal.reply.awardType,'CPD');assert.equal(job.proposal.reply.recommendations.length,12);assert.equal(job.agentMessages[0].content,request.messages[0].content);
   const providerRequest=JSON.parse(readFileSync(capture,'utf8'));assert.equal(providerRequest.text.format.name,'course_agent');assert.match(providerRequest.input,/procurement officers/i);
-  checks.push('A saved conversation produces a structured agent reply through a simulated provider');
+  checks.push('A saved conversation accepts and retains all 12 suggestions from a simulated provider');
   result=await api('outsider','/api/course-ai/jobs');assert.ok(!result.data.jobs.some(item=>item.id===id));
+  const invalidRequest={...request,messages:[{role:'user',content:'invalid-format-request'}]};result=await api('owner','/api/course-ai/agent',invalidRequest);assert.equal(result.response.status,202);const invalidId=result.data.job.id;
+  let invalidJob;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');invalidJob=list.data.jobs.find(item=>item.id===invalidId);if(invalidJob?.status==='completed'||invalidJob?.status==='failed')break;await new Promise(r=>setTimeout(r,100));}
+  assert.equal(invalidJob?.status,'failed');assert.match(invalidJob.error,/request is saved.*Retry/i);assert.doesNotMatch(invalidJob.error,/origin|too_big|\"path\"/);
+  result=await api('owner','/api/course-ai/jobs',{id:invalidId});assert.equal(result.response.status,202);const retryId=result.data.job.id;
+  let retryJob;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');retryJob=list.data.jobs.find(item=>item.id===retryId);if(retryJob?.status==='completed'||retryJob?.status==='failed')break;await new Promise(r=>setTimeout(r,100));}
+  assert.equal(retryJob?.status,'completed',retryJob?.error);assert.equal(retryJob.proposal.reply.recommendations.length,12);
+  checks.push('A malformed provider response shows a helpful error and its saved request can be retried');
   result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,429);
   assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
   checks.push('Saved agent requests are owner-only, share AI usage limits and never modify the course');

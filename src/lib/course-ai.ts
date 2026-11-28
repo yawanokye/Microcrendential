@@ -6,7 +6,7 @@ import type { AiVerification } from "./course-ai-verification";
 import { createSign } from "node:crypto";
 import { defaultCourseDesign, type CourseDesign, type CourseMaterialRecord, type LearningOutcome } from "@/lib/course-design";
 import { sanitizeReadableHtml, textToReadableHtml } from "@/lib/document-content";
-import { agentPrompt, agentReplySchema, agentResponseJsonSchema, type AgentMessage, type AgentReply, type summarizeCourseForAgent } from "./course-ai-agent";
+import { AGENT_RESPONSE_ERROR, agentPrompt, agentReplySchema, agentResponseJsonSchema, type AgentMessage, type AgentReply, type summarizeCourseForAgent } from "./course-ai-agent";
 
 export type CourseAiProvider = "auto" | "openai" | "vertex";
 export type CourseAiMode = "idea" | "manual" | "media" | "improve" | "lesson" | "agent";
@@ -324,8 +324,12 @@ export async function generateCourseAgentTurn(input: GenerateInput): Promise<Cou
   const order: Array<"openai" | "vertex"> = requested === "vertex" ? ["vertex"] : requested === "openai" ? ["openai"] : ["openai", "vertex"];
   const provider = order.find(id => status.providers.some(item => item.id === id && item.configured));
   if (!provider) throw new Error("No selected AI provider is configured for Course Studio.");
-  const result = provider === "openai" ? await callOpenAi(input) : await callVertex(input);
-  const reply = agentReplySchema.parse(result.plan);
+  let result: Awaited<ReturnType<typeof callOpenAi> | ReturnType<typeof callVertex>>;
+  try { result = provider === "openai" ? await callOpenAi(input) : await callVertex(input); }
+  catch (error) { if (error instanceof SyntaxError) throw new Error(AGENT_RESPONSE_ERROR); throw error; }
+  const checked = agentReplySchema.safeParse(result.plan);
+  if (!checked.success) throw new Error(AGENT_RESPONSE_ERROR);
+  const reply = checked.data;
   if (reply.sectionCount === 1) reply.sectionCount = 2;
   return { mode: "agent", provider: result.provider, model: result.model, reply, usage: result.usage };
 }

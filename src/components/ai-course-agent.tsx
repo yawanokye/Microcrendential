@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { summarizeCourseForAgent, type AgentMessage, type AgentReply } from "@/lib/course-ai-agent";
+import { friendlyAgentError, summarizeCourseForAgent, type AgentMessage, type AgentReply } from "@/lib/course-ai-agent";
 
 type AgentJob = {
   id: string; status: string; createdAt: string; error?: string; mode: string;
@@ -37,7 +37,7 @@ export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }:
         setPendingId("");
       } else if (job?.status === "failed") {
         setMessages(job.agentMessages || []);
-        setError(job.error || "The agent could not finish. You can retry the saved request.");
+        setError(friendlyAgentError(job.error));
         setPendingId("");
       }
     } catch { /* A saved request can be reopened after the connection returns. */ }
@@ -78,7 +78,7 @@ export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }:
       setMessages([...(job.agentMessages || []), { role: "assistant", content: job.proposal.reply.reply }]);
       setReply(job.proposal.reply);
     } else if (job.status === "queued" || job.status === "running") setPendingId(job.id);
-    else if (job.status === "failed") setError(job.error || "The saved request did not finish.");
+    else if (job.status === "failed") setError(friendlyAgentError(job.error));
   };
 
   const retry = async (id: string) => {
