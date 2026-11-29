@@ -44,6 +44,9 @@ try {
   result=await api('owner','/api/course-ai/agent',{...request,summary:{...summary,learnerEmail:'private@example.test'}});assert.equal(result.response.status,400);
   checks.push('Agent requests enforce facilitator access, origin checks and the summary privacy boundary');
   const before=(await api('owner','/api/courses?code=E2E-NATIVE')).data;
+  result=await api('owner','/api/courses',{code:'E2E-NATIVE',title:'Another course',discipline:'Education'});assert.equal(result.response.status,409);assert.equal(result.data.errorCode,'COURSE_CODE_IN_USE');
+  assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
+  checks.push('A duplicate course code returns a specific conflict without changing the saved course');
   result=await api('owner','/api/course-ai/jobs');assert.equal(result.data.dailyLimit,null);assert.equal(result.data.institutionDailyLimit,null);
   result=await api('owner','/api/course-ai/jobs',{dailyLimit:null},'PATCH');assert.equal(result.response.status,403);
   result=await api('admin','/api/course-ai/jobs',{dailyLimit:0},'PATCH');assert.equal(result.response.status,400);

@@ -31,7 +31,7 @@ import { gradeInteractive, interactiveLabels } from "@/lib/interactive-activitie
 import { hasExistingStudioWork, mergeAiDraft, type StudioAiSnapshot } from "@/lib/ai-draft-merge";
 import { courseAuthorSource } from "@/lib/course-ai-display";
 import type { StructuredLearningActivity } from "@/lib/structured-learning-activities";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import {
   Activity, AlertTriangle, ArrowLeft, Award, Beaker, Bell, BookOpen, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, CirclePlay, ClipboardCheck, Clock3,
@@ -1722,6 +1722,8 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   type StudioDraft = { id: number; code: string; title: string; discipline: string; description: string; design: CourseDesign; materials: Material[]; activities: CourseActivity[]; assessmentModes: string[]; assessmentConfig: { passMark?: number; attempts?: string; questions?: AssessmentQuestion[]; questionFiles?: AssessmentSourceFile[] }; gateRequired: boolean; questionLimit: number; certificateEnabled: boolean; status: string; createdByEmail: string; canEdit?:boolean; versionNumber: number; updatedAt?: string; reviewComment?: string | null; reviewedAt?: string | null };
   const [step, setStep] = useState<StudioStepId>("details");
   const [portfolioOpen, setPortfolioOpen] = useState(true);
+  const [workspaceView, setWorkspaceView] = useState<"editor" | "create" | "courses" | "help">("editor");
+  const [courseFilter, setCourseFilter] = useState<"attention" | "all" | "review" | "active">("attention");
   const [authoringMethod, setAuthoringMethod] = useState<"manual" | "ai">("manual");
   const [aiReviewRequest, setAiReviewRequest] = useState<AiStudioReviewRequest | null>(null);
   const [aiBackupBusy, setAiBackupBusy] = useState(false);
@@ -1747,6 +1749,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   const [revisionId, setRevisionId] = useState<number | null>(null);
   const [draftVersion, setDraftVersion] = useState(1);
   const [draftStatus, setDraftStatus] = useState("new");
+  const [courseCodeConflict, setCourseCodeConflict] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<StudioDraft[]>([]);
   const [componentCatalogue, setComponentCatalogue] = useState<StudioDraft[]>([]);
   const [loadingDrafts, setLoadingDrafts] = useState(true);
@@ -1860,6 +1863,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   const loadIllustrativeCourse = async () => {
     setLoadingIllustrativeCourse(true);
     try {
+      await preserveWorkingCopy();
       const origin = window.location.origin;
       const fallbackAssets: IllustrativeTemplateAssets = {
         casePack: { name: "Applied-Data-Literacy-Case-Pack.pdf", size: 0, type: "application/pdf", publicUrl: `${origin}/examples/Applied-Data-Literacy-Case-Pack.pdf` },
@@ -1883,8 +1887,10 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
       setActivityKind("none"); setDesign(example.design); setMaterials(example.materials); setCourseActivities(example.activities); setAssessmentModes(example.assessmentModes);
       setGateRequired(example.gateRequired); setQuestionLimit(example.questionLimit); setCertificateEnabled(example.certificateEnabled); setPassMark(example.assessmentConfig.passMark); setAttempts(example.assessmentConfig.attempts); setQuestions(example.assessmentConfig.questions.map((question) => ({ ...question, previewed: false, approved: false }))); setQuestionFiles(example.assessmentConfig.questionFiles);
       setContentSectionId(example.design.sections[0]?.id ?? "section-1"); setContentOutcomeIds(example.design.outcomes[0]?.id ? [example.design.outcomes[0].id] : []); setQuestionOutcomeIds(example.design.outcomes[0]?.id ? [example.design.outcomes[0].id] : []);
-      setStep("details"); setPortfolioOpen(false); setLearnerPreviewOpen(false); setIllustrativeTemplateLoaded(true);
+      setStep("details"); setPortfolioOpen(false); setLearnerPreviewOpen(false); setIllustrativeTemplateLoaded(true); setWorkspaceView("editor");
       toast.success("Complete illustrative course loaded", { description: "All six stages are filled. Explore, preview and adapt this unsaved copy before saving it as your own draft." });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The current working copy could not be saved.");
     } finally {
       setLoadingIllustrativeCourse(false);
     }
@@ -1893,6 +1899,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     if (!manualFile) return toast.error("Choose a course manual first.");
     setImportingManual(true);
     try {
+      await preserveWorkingCopy();
       const body = new FormData(); body.append("file", manualFile);
       const response = await fetch("/api/course-design/from-manual", { method: "POST", body });
       const result = await response.json() as { draft?: Omit<StudioDraft, "id" | "status" | "createdByEmail" | "versionNumber">; extraction?: { fileName?: string; wordCount?: number; conversionNote?: string; usedAiExtraction?: boolean }; warning?: string; error?: string };
@@ -1903,7 +1910,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
       setDesign({ ...draft.design, enrolmentMode: "open" }); setMaterials(draft.materials); setCourseActivities((draft.activities ?? []).map((activity) => activity.kind === "inline" ? activity : { ...activity, required: false })); setAssessmentModes(draft.assessmentModes);
       setGateRequired(draft.gateRequired); setQuestionLimit(draft.questionLimit); setCertificateEnabled(draft.certificateEnabled); setPassMark(draft.assessmentConfig?.passMark ?? 60); setAttempts(draft.assessmentConfig?.attempts ?? "2"); setQuestions((draft.assessmentConfig?.questions ?? []).map((question) => ({ ...question, previewed: question.previewed ?? false, approved: question.approved ?? false }))); setQuestionFiles(draft.assessmentConfig?.questionFiles ?? []);
       setContentSectionId(draft.design.sections[0]?.id ?? "section-1"); setContentOutcomeIds(draft.design.outcomes[0]?.id ? [draft.design.outcomes[0].id] : []); setQuestionOutcomeIds(draft.design.outcomes[0]?.id ? [draft.design.outcomes[0].id] : []);
-      setStep("details"); setPortfolioOpen(false); setLearnerPreviewOpen(false); setIllustrativeTemplateLoaded(false); setAuthoringMethod("manual");
+      setStep("details"); setPortfolioOpen(false); setLearnerPreviewOpen(false); setIllustrativeTemplateLoaded(false); setAuthoringMethod("manual"); setWorkspaceView("editor");
       setManualImportInfo(`${result.extraction?.fileName ?? manualFile.name} · ${(result.extraction?.wordCount ?? 0).toLocaleString()} words extracted${result.extraction?.usedAiExtraction ? " · scanned/image content recovered with AI" : ""}. ${result.warning ?? "Review every generated field before submission."}`);
       toast.success("Editable course draft generated", { description: "Review every stage and complete the side checks before saving or submitting." });
     } catch (error) { toast.error(error instanceof Error ? error.message : "The course manual could not be converted."); }
@@ -1921,6 +1928,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     const preserve=meta.mode==="improve"||hasExistingStudioWork(current as unknown as Record<string,unknown>,Boolean(draftId||revisionId));
     const next=preserve?mergeAiDraft(current,draft,meta.selection):{
       ...draft,
+      code: aiJourney?.separate ? `UCC-AI-${crypto.randomUUID().slice(0, 8).toUpperCase()}` : draft.code,
       design:{...draft.design,priceGhs:current.design.priceGhs,certificateFeeGhs:current.design.certificateFeeGhs,certificate:current.design.certificate,delivery:current.design.delivery,assurance:current.design.assurance},
       assessmentModes:current.assessmentModes,gateRequired:current.gateRequired,certificateEnabled:current.certificateEnabled,
       questionLimit:Math.max(current.questionLimit,draft.assessmentConfig.questions.length),
@@ -1941,6 +1949,8 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   };
   const hydrateStudioCourse = (editable: StudioDraft, originalStatus = editable.status) => {
     setStudioUndo([]);
+    setCourseCodeConflict(null);
+    setWorkspaceView("editor");
     setAiApplied(null);
     setAiEditorReady(false);
     const hydratedDesign = editable.design ?? defaultCourseDesign();
@@ -1963,6 +1973,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   const loadDraft = async (course: StudioDraft) => {
     setRevisionId(null);
     hydrateStudioCourse(course, course.status);
+    setWorkspaceView("editor");
     if (course.status === "active") toast.info("Published course loaded into all six stages", { description: "The live version is read-only. Choose Controlled revision to prepare an amendment, or Unpublish for revision to take it offline and edit it directly." });
     else toast.success(`Loaded version ${course.versionNumber}`, { description: "All six stages were populated from the saved course record and are ready for editing." });
   };
@@ -1981,6 +1992,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   const unpublishForRevision = async (course: StudioDraft) => {
     if (!window.confirm(`Unpublish ${course.title}?\n\nLearners will no longer be able to open the live course until it is reviewed and activated again. Existing certificates remain in the credential register.`)) return;
     try {
+      await preserveWorkingCopy();
       const response = await fetch("/api/courses/unpublish", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: course.id }) });
       const result = await response.json() as { course?: { versionNumber?: number }; error?: string };
       if (!response.ok) throw new Error(result.error ?? "The active course could not be unpublished.");
@@ -2011,9 +2023,21 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   // A saved course ID alone does not prove unsaved AI changes were restored.
   const editorOwnsJourney = aiEditorReady || Boolean(aiJourney?.phase !== "applied" && aiJourney?.courseId && aiJourney.courseId === draftId && (aiJourney.revisionId ?? null) === revisionId);
   const recoveryValue = {courseTitle,courseCode,description,discipline,design,materials,courseActivities,assessmentModes,questions,questionFiles,gateRequired,questionLimit,certificateEnabled,passMark,attempts,draftId,revisionId,draftVersion,draftStatus,aiJourney:editorOwnsJourney?aiJourney:null,aiApplied:editorOwnsJourney?aiApplied:null};
-  const restoreRecovery = (value: Record<string,unknown>) => { setCourseTitle(String(value.courseTitle||""));setCourseCode(String(value.courseCode||""));setDescription(String(value.description||""));setDiscipline(String(value.discipline||"Interdisciplinary"));setDesign(value.design as CourseDesign);setMaterials(value.materials as Material[]);setCourseActivities(value.courseActivities as CourseActivity[]);setAssessmentModes(value.assessmentModes as string[]);setQuestions(value.questions as AssessmentQuestion[]);setQuestionFiles(value.questionFiles as AssessmentSourceFile[]);setGateRequired(Boolean(value.gateRequired));setQuestionLimit(Number(value.questionLimit)||10);setCertificateEnabled(Boolean(value.certificateEnabled));setPassMark(Number(value.passMark)||60);setAttempts(String(value.attempts||"2"));setDraftId(value.draftId?Number(value.draftId):null);setRevisionId(value.revisionId?Number(value.revisionId):null);setDraftVersion(Number(value.draftVersion)||1);setDraftStatus(typeof value.draftStatus==="string"?value.draftStatus:value.draftId?"draft":"new");setPortfolioOpen(false);const restoredJourney=readAiJourney(value.aiJourney);if(restoredJourney)setAiJourney(restoredJourney);const restoredApplied=value.aiApplied && typeof value.aiApplied==="object" && !Array.isArray(value.aiApplied)?value.aiApplied as Record<string,unknown>:null;setAiApplied(restoredJourney && restoredApplied?{blocks:Number(restoredApplied.blocks)||0,activities:Number(restoredApplied.activities)||0,questions:Number(restoredApplied.questions)||0,saved:restoredApplied.saved===true}:null);setAiEditorReady(Boolean(restoredJourney)); };
+  const restoreRecovery = (value: Record<string,unknown>) => { setCourseCodeConflict(null);setCourseTitle(String(value.courseTitle||""));setCourseCode(String(value.courseCode||""));setDescription(String(value.description||""));setDiscipline(String(value.discipline||"Interdisciplinary"));setDesign(value.design as CourseDesign);setMaterials(value.materials as Material[]);setCourseActivities(value.courseActivities as CourseActivity[]);setAssessmentModes(value.assessmentModes as string[]);setQuestions(value.questions as AssessmentQuestion[]);setQuestionFiles(value.questionFiles as AssessmentSourceFile[]);setGateRequired(Boolean(value.gateRequired));setQuestionLimit(Number(value.questionLimit)||10);setCertificateEnabled(Boolean(value.certificateEnabled));setPassMark(Number(value.passMark)||60);setAttempts(String(value.attempts||"2"));setDraftId(value.draftId?Number(value.draftId):null);setRevisionId(value.revisionId?Number(value.revisionId):null);setDraftVersion(Number(value.draftVersion)||1);setDraftStatus(typeof value.draftStatus==="string"?value.draftStatus:value.draftId?"draft":"new");setPortfolioOpen(false);const restoredJourney=readAiJourney(value.aiJourney);if(restoredJourney)setAiJourney(restoredJourney);const restoredApplied=value.aiApplied && typeof value.aiApplied==="object" && !Array.isArray(value.aiApplied)?value.aiApplied as Record<string,unknown>:null;setAiApplied(restoredJourney && restoredApplied?{blocks:Number(restoredApplied.blocks)||0,activities:Number(restoredApplied.activities)||0,questions:Number(restoredApplied.questions)||0,saved:restoredApplied.saved===true}:null);setAiEditorReady(Boolean(restoredJourney)); };
   const approvedQuestions = questions.filter((question) => question.approved === true).slice(0, questionLimit);
   const quality = evaluateCourseQuality({ title: courseTitle, description, design, materials, activities: courseActivities, assessmentConfig: { passMark, attempts, questions: approvedQuestions }, questionCount: approvedQuestions.length });
+  const courseReviewItems = useMemo(() => drafts.map(course => {
+    if (!["draft", "rejected"].includes(course.status)) return {course,missing:[] as string[],needsAttention:false};
+    const approved=(course.assessmentConfig?.questions || []).filter(question=>question.approved === true).slice(0,course.questionLimit || 10);
+    const assessmentConfig={...course.assessmentConfig,questions:approved};
+    const checks=evaluateCourseQuality({title:course.title,description:course.description,design:course.design || defaultCourseDesign(),materials:course.materials || [],activities:course.activities || [],assessmentConfig,questionCount:approved.length});
+    const missing=checks.checks.filter(check=>!check.passed).map(check=>check.label);
+    // Every saved draft remains in the review list until submitted, even if
+    // the quality checks pass, because the six studio stages may still need work.
+    return {course,missing,needsAttention:true};
+  }), [drafts]);
+  const coursesNeedingAttention=courseReviewItems.filter(item=>item.needsAttention).length;
+  const visibleCourseItems=courseReviewItems.filter(({course,needsAttention})=>courseFilter === "all" || courseFilter === "attention" && needsAttention || courseFilter === "review" && course.status === "pending_review" || courseFilter === "active" && course.status === "active");
   const sectionIds = new Set(design.sections.map((section) => section.id));
   const mappedOutcomeIds = new Set(materials.flatMap((material) => material.outcomeIds ?? []));
   const isBroaderCredential = design.credentialStructure === "broader";
@@ -2458,6 +2482,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     toast.success("Learning content and activity updated", { description: materialActivityEnabled ? "The learner activity now has a saved grading, feedback and section-completion rule." : "Preview the block again before submitting the course." });
   };
   const saveCourse = async (submissionMode: "draft" | "review", override?: {snapshot:StudioAiSnapshot;journey:AiJourney}) => {
+    if (saving || aiBackupBusy) { toast.info("Please wait for the current action to finish before saving."); return false; }
     const current = override?.snapshot ?? studioSnapshot();
     if (!current.title.trim() || !current.code.trim() || !current.discipline) { toast.error("Course title, code and discipline are required"); return false; }
     if (submissionMode === "review" && completedStudioSteps !== studioSteps.length) { toast.error("Complete all six studio stages before submitting for institutional approval."); return false; }
@@ -2468,8 +2493,16 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: draftId, revisionId, expectedVersion: draftVersion, submissionMode, code: current.code, title: current.title, discipline: current.discipline, description: current.description, design: current.design, materials: current.materials, activities: current.activities.map((activity) => activity.kind === "inline" ? activity : { ...activity, required: false }), assessmentModes:current.assessmentModes, gateRequired:current.gateRequired, questionLimit:current.questionLimit, certificateEnabled:current.certificateEnabled, assessmentConfig: { ...current.assessmentConfig, questions:current.assessmentConfig.questions.slice(0, current.questionLimit) } }),
       });
-      const result = await response.json() as { error?: string; course?: { id: number; status: string; versionNumber: number }; revision?: { id: number; status: string; revisionNumber: number } };
+      const result = await response.json() as { error?: string; errorCode?: string; course?: { id: number; status: string; versionNumber: number }; revision?: { id: number; status: string; revisionNumber: number } };
+      if (!response.ok && response.status === 409 && result.errorCode === "COURSE_CODE_IN_USE" && !draftId && !revisionId) {
+        setCourseCodeConflict(current.code.trim().toUpperCase());
+        void refreshDrafts();
+        toast.error("This course code is already in use", { description: "Choose a different code or open the saved course using the options at the top of the editor." });
+        window.setTimeout(() => document.getElementById("course-code-conflict")?.scrollIntoView({behavior:"smooth",block:"center"}), 200);
+        return false;
+      }
       if (!response.ok) throw new Error(result.error ?? "Could not save the course draft.");
+      setCourseCodeConflict(null);
       if (result.course) { setDraftId(result.course.id); setDraftVersion(result.course.versionNumber); setDraftStatus(result.course.status); }
       if (result.revision) { setRevisionId(result.revision.id); setDraftVersion(result.revision.revisionNumber); setDraftStatus(result.revision.status); }
       await refreshDrafts();setStudioUndo([]);setAiApplied(current=>current?{...current,saved:true}:null);
@@ -2489,6 +2522,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   };
   const startNewCourse = () => {
     setStudioUndo([]);
+    setCourseCodeConflict(null);
     setAiApplied(null);
     setAiEditorReady(false);
     const nextDesign = defaultCourseDesign(); setActivityKind("none"); setDraftId(null); setRevisionId(null); setDraftVersion(1); setDraftStatus("new"); setCourseTitle(""); setCourseCode(""); setDescription(""); setDiscipline("Interdisciplinary"); setDesign(nextDesign); setMaterials([]); setCourseActivities([]); setQuestions([]); setQuestionFiles([]); setAssessmentModes(["Objective quiz"]); setGateRequired(true); setQuestionLimit(10); setCertificateEnabled(true); setPassMark(60); setAttempts("3"); setContentSectionId(nextDesign.sections[0].id); setActivitySectionId(nextDesign.sections[0].id); setContentOutcomeIds([nextDesign.outcomes[0].id]); setQuestionOutcomeIds([nextDesign.outcomes[0].id]); setStep("details"); setPortfolioOpen(false); setIllustrativeTemplateLoaded(false); setAuthoringMethod("manual");
@@ -2501,8 +2535,46 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     if (!response.ok) throw new Error("The current working copy could not be saved. Save your course draft and try again.");
     setAiRecoveryRefresh(value => value + 1);
   };
+  const openConflictingCourse = async () => {
+    if (!courseCodeConflict || aiBackupBusy || saving) return;
+    const course = drafts.find(item => item.code.trim().toUpperCase() === courseCodeConflict);
+    if (!course) { toast.error("This course is not available in your saved courses. Choose another code for the current work."); return; }
+    setAiBackupBusy(true);
+    try {
+      await preserveWorkingCopy();
+      await loadDraft(course);
+      setAiJourney({phase:"saved",courseId:course.id,revisionId:null,title:course.title}); setAiEditorReady(true);
+      toast.info("The saved course is open", {description:"Your previous work is available under Restore a saved working copy."});
+    } catch (error) { toast.error(error instanceof Error ? error.message : "The working copy could not be saved. The editor was not changed."); }
+    finally { setAiBackupBusy(false); }
+  };
+  const openSavedCourseForReview = async (course: StudioDraft) => {
+    if (aiBackupBusy || saving) return;
+    setAiBackupBusy(true);
+    try {
+      await preserveWorkingCopy();
+      await loadDraft(course);
+      setStep(course.status === "active" ? "details" : "review");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "The working copy could not be saved. The editor was not changed."); }
+    finally { setAiBackupBusy(false); }
+  };
+  const openSavedRevision = async (course: StudioDraft) => {
+    if (aiBackupBusy || saving) return;
+    setAiBackupBusy(true);
+    try { await preserveWorkingCopy(); await openControlledRevision(course); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "The working copy could not be saved. The editor was not changed."); }
+    finally { setAiBackupBusy(false); }
+  };
+  const startManualCourse = async () => {
+    if (aiBackupBusy || saving) return;
+    setAiBackupBusy(true);
+    try { await preserveWorkingCopy(); startNewCourse(); setWorkspaceView("editor"); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "The working copy could not be saved. The editor was not changed."); }
+    finally { setAiBackupBusy(false); }
+  };
   const reviewAiJob = (job: SavedCourseAiJob) => {
     if (!job.proposal) return;
+    setWorkspaceView("create");
     setAiJourney(current=>({...(current||{}),phase:job.proposal?.stage === "outline" ? "outline" : "lessons",jobId:job.id,mode:job.mode,title:job.proposal?.draft.title,outlineApproved:Boolean(job.outlineApproved || (current?.jobId === job.id && current.outlineApproved))}));
     setAiReviewRequest({token:++aiReviewSequence.current,id:job.id,proposal:job.proposal});
   };
@@ -2512,14 +2584,14 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     try {
       await preserveWorkingCopy();
       const previous = {snapshot:structuredClone(studioSnapshot()),draftId,revisionId,version:draftVersion,status:draftStatus};
-      startNewCourse(); setStudioUndo([previous]); setAuthoringMethod("ai");setAiJourney({phase:"describe",separate:true,courseId:null,revisionId:null});setAiEditorReady(true);
+      startNewCourse(); setStudioUndo([previous]); setAuthoringMethod("ai");setWorkspaceView("create");setAiJourney({phase:"describe",separate:true,courseId:null,revisionId:null});setAiEditorReady(true);
       if (job) reviewAiJob(job);
       else requestAnimationFrame(() => document.getElementById("course-agent-title")?.scrollIntoView({behavior:"smooth",block:"start"}));
     } catch (error) { toast.error(error instanceof Error?error.message:"The current working copy could not be saved."); }
     finally { setAiBackupBusy(false); }
   };
   const openAiArea = (area: "agent" | "brief" | "requests" = "agent") => {
-    setAuthoringMethod("ai");
+    setAuthoringMethod("ai"); setWorkspaceView("create");
     requestAnimationFrame(() => {
       const target = document.getElementById(area === "requests" ? "ai-saved-requests" : area === "brief" ? "ai-course-brief" : "course-agent-title");
       if (target instanceof HTMLDetailsElement) target.open = true;
@@ -2539,7 +2611,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     finally { setAiBackupBusy(false); }
   };
   const showStudioStage = (next: StudioStepId) => {
-    setStep(next);
+    setWorkspaceView("editor"); setStep(next);
     requestAnimationFrame(() => document.querySelector(".studio-current-stage")?.scrollIntoView({behavior:"smooth",block:"start"}));
   };
   const journeyEditorReady = editorOwnsJourney;
@@ -2585,25 +2657,46 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     openAiArea("agent");
   };
 
-  return <div className="authoring-shell" id="course-studio-editor">
+  return <div className={`authoring-shell workspace-view-${workspaceView}`} id="course-studio-editor">
     <section className="authoring-main page-panel">
       <section className="studio-command-bar">
         <div><p className="eyebrow">CURRENT COURSE</p><h2>{courseTitle || "New microcredential"}</h2><p>{courseCode || "Course code not set"} · Version {draftVersion}</p></div>
         <div className="studio-command-actions"><span className={`draft-state ${draftStatus}`}>{draftStatus.replaceAll("_", " ")}</span><button className="secondary-action" onClick={() => setLearnerPreviewOpen(true)}><Eye /> Preview as student</button>{draftStatus === "active" && draftId && !revisionId && <button className="secondary-action" onClick={() => { const current = drafts.find((item) => item.id === draftId); if (current) void openControlledRevision(current); }}><Pencil /> Controlled revision</button>}{draftStatus === "active" && draftId && !revisionId && <button className="unpublish-course command-unpublish" onClick={() => { const current = drafts.find((item) => item.id === draftId); if (current) void unpublishForRevision(current); }}><RotateCcw /> Unpublish for revision</button>}<button className="dialog-primary" disabled={saving || (draftStatus === "active" && !revisionId)} onClick={() => void saveCourse("draft")}><FileCheck2 /> {saving ? "Saving…" : revisionId ? "Save revision" : "Save draft"}</button></div>
       </section>
 
+      <nav className="studio-workspace-tabs" aria-label="Facilitator workspace">
+        <button type="button" aria-pressed={workspaceView === "editor"} onClick={() => setWorkspaceView("editor")}>Course editor</button>
+        <button type="button" aria-pressed={workspaceView === "create"} onClick={() => setWorkspaceView("create")}>AI &amp; import</button>
+        <button type="button" aria-pressed={workspaceView === "courses"} onClick={() => {setWorkspaceView("courses");setPortfolioOpen(true);}}>Saved courses <span>{coursesNeedingAttention} need attention</span></button>
+        <button type="button" aria-pressed={workspaceView === "help"} onClick={() => setWorkspaceView("help")}>Help &amp; examples</button>
+      </nav>
+
+      {courseCodeConflict && <section className="studio-code-conflict" id="course-code-conflict" role="alert" aria-labelledby="course-code-conflict-title">
+        <h3 id="course-code-conflict-title">Choose how to continue</h3>
+        <p>The code <strong>{courseCodeConflict}</strong> belongs to an existing course. Your current work is still in this editor.</p>
+        <label>New course code<input value={courseCode} maxLength={80} onChange={event => setCourseCode(event.target.value.toUpperCase())} /></label>
+        <p>For a separate course, enter a different code and save. Opening the existing course first keeps your current work as a recoverable working copy.</p>
+        <div className="studio-inline-actions"><button type="button" className="dialog-primary" disabled={saving || aiBackupBusy || !courseCode.trim() || courseCode.trim().toUpperCase() === courseCodeConflict} onClick={() => void saveCourse("draft")}>{saving ? "Saving…" : "Save with new code"}</button>{drafts.some(item => item.code.trim().toUpperCase() === courseCodeConflict) && <button type="button" className="secondary-action" disabled={saving || aiBackupBusy} onClick={() => void openConflictingCourse()}>{aiBackupBusy ? "Keeping a working copy…" : "Open existing saved course"}</button>}</div>
+      </section>}
+
+      {studioUndo.length > 0 && <div className="studio-inline-actions studio-global-undo"><button type="button" onClick={undoStudioChange}><Undo2 /> Undo last studio change</button></div>}
+
       {aiApplied && <section className="studio-ai-applied" aria-live="polite">
         <div><h3>AI changes added to {courseTitle || "the open course"}</h3><p>{aiApplied.blocks} learning blocks, {aiApplied.activities} activities and {aiApplied.questions} assessment questions added. {aiApplied.saved ? "The AI additions were saved as a draft. Save any further edits too." : "These changes are not saved yet. Save the draft to find this course under Saved courses."}</p></div>
         <div className="studio-ai-applied-actions"><button type="button" onClick={() => showStudioStage("content")}>Review lessons</button><button type="button" onClick={() => showStudioStage("assessment")}>Review assessment</button><button type="button" disabled={saving || (draftStatus === "active" && !revisionId)} onClick={() => void saveCourse("draft")}>{saving ? "Saving…" : "Save draft"}</button>{studioUndo.length>0 && <button type="button" onClick={undoStudioChange}>Undo changes</button>}</div>
       </section>}
 
+      <div className="studio-view-panel" hidden={workspaceView !== "create"}>
       <AiStudioHome journey={aiJourney} editorReady={journeyEditorReady} onNext={(next,job) => void nextAiStep(next,job)} onStartNew={() => void startSeparateAiCourse()} onOpenAgent={() => {setAiJourney({phase:"describe",separate:!hasExistingStudioWork(studioSnapshot() as unknown as Record<string,unknown>,Boolean(draftId||revisionId)),courseId:draftId,revisionId,title:courseTitle});setAiEditorReady(true);openAiArea();}} onOpenRequests={() => openAiArea("requests")} onReview={(job,separate) => {if(separate) void startSeparateAiCourse(job);else {setAiJourney({phase:job.proposal?.stage === "outline"?"outline":"lessons",separate:!hasExistingStudioWork(studioSnapshot() as unknown as Record<string,unknown>,Boolean(draftId||revisionId)),courseId:draftId,revisionId});setAiEditorReady(true);setAuthoringMethod("ai");reviewAiJob(job);}}} onRestore={value => void restoreWorkingCopy(value)} backupBusy={aiBackupBusy||saving} refreshToken={aiRecoveryRefresh} />
+      </div>
 
-      <section className={`course-portfolio compact ${portfolioOpen ? "open" : ""}`}>
-        <header><div><p className="eyebrow">SAVED COURSES</p><h3>Open a saved course in its six-stage editor</h3></div><div className="portfolio-header-actions"><button className="portfolio-new" onClick={startNewCourse}><BookOpen /> New course</button><button className="portfolio-toggle" type="button" aria-expanded={portfolioOpen} onClick={() => setPortfolioOpen((open) => !open)}>{portfolioOpen ? "Hide courses" : `Open courses (${drafts.length})`} <ChevronDown /></button></div></header>
-        {portfolioOpen && (loadingDrafts ? <div className="empty-state">Loading course versions…</div> : <div>{drafts.map((course) => <article key={course.id} className={`${draftId === course.id ? "selected" : ""} clickable-course-card`} role="button" tabIndex={0} onClick={() => void loadDraft(course)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); void loadDraft(course); } }}><span className={`portfolio-status ${course.status}`}>{course.status.replaceAll("_", " ")}</span><div><b>{course.title}</b><small>{course.code} · version {course.versionNumber} · {course.updatedAt ? new Date(course.updatedAt).toLocaleDateString() : "recently updated"}</small><small className="course-open-hint">Open in the six-stage Course Studio</small></div><div className="portfolio-actions"><button onClick={(event) => { event.stopPropagation(); void loadDraft(course); }}>{course.status === "active" ? "Load six stages" : "Open editor"}</button>{course.status === "active" && <button onClick={(event) => { event.stopPropagation(); void openControlledRevision(course); }}>Controlled revision</button>}{course.status === "active" && <button className="unpublish-course" onClick={(event) => { event.stopPropagation(); void unpublishForRevision(course); }}>Unpublish for revision</button>}</div>{course.reviewComment && <p className="review-feedback"><MessageSquareText /> <span><b>{course.status === "rejected" ? "Changes requested" : "Review note"}</b>{course.reviewComment}</span></p>}</article>)}{drafts.length === 0 && <div className="empty-state">Your first course draft will appear here after saving.</div>}</div>)}
+      <section className={`course-portfolio compact ${portfolioOpen ? "open" : ""}`} hidden={workspaceView !== "courses"}>
+        <header><div><p className="eyebrow">SAVED COURSES</p><h3>Review your courses</h3><p>Choose a course to see its current status and continue editing.</p></div><div className="portfolio-header-actions"><button className="portfolio-new" disabled={aiBackupBusy || saving} onClick={() => void startManualCourse()}><BookOpen /> New course</button><button className="portfolio-toggle" type="button" aria-expanded={portfolioOpen} onClick={() => setPortfolioOpen(open => !open)}>{portfolioOpen ? "Hide courses" : `Open courses (${drafts.length})`} <ChevronDown /></button></div></header>
+        {portfolioOpen && <><nav className="studio-course-filters" aria-label="Filter saved courses"><button type="button" aria-pressed={courseFilter === "attention"} onClick={() => setCourseFilter("attention")}>Needs attention ({coursesNeedingAttention})</button><button type="button" aria-pressed={courseFilter === "all"} onClick={() => setCourseFilter("all")}>All courses ({drafts.length})</button><button type="button" aria-pressed={courseFilter === "review"} onClick={() => setCourseFilter("review")}>Awaiting review</button><button type="button" aria-pressed={courseFilter === "active"} onClick={() => setCourseFilter("active")}>Published</button></nav>
+        {loadingDrafts ? <div className="empty-state">Loading course versions…</div> : <div>{visibleCourseItems.map(({course,missing,needsAttention}) => <article key={course.id} className={`${draftId === course.id ? "selected" : ""} clickable-course-card`}><span className={`portfolio-status ${course.status}`}>{course.status.replaceAll("_", " ")}</span><div><b>{course.title}</b><small>{course.code} · version {course.versionNumber} · {course.updatedAt ? new Date(course.updatedAt).toLocaleDateString() : "recently updated"}</small>{needsAttention ? <p className="course-attention">{course.status === "rejected" ? "Returned for revision. " : ""}{missing.length ? `${missing.length} quality ${missing.length === 1 ? "check needs" : "checks need"} attention: ${missing.slice(0,2).join(", ")}${missing.length > 2 ? ` and ${missing.length - 2} more` : ""}.` : course.status === "rejected" ? "Review the feedback before resubmitting." : "No quality checks are outstanding. Review all stages before submission."}</p> : course.status === "draft" ? <small>No quality checks are outstanding. Open the course to review all stages.</small> : <small className="course-open-hint">{course.status === "pending_review" ? "Awaiting academic review" : course.status === "active" ? "Published course" : "Open in Course Studio"}</small>}</div><div className="portfolio-actions"><button type="button" disabled={aiBackupBusy || saving} onClick={() => void openSavedCourseForReview(course)}>{course.status === "active" ? "Load six stages" : "Review and continue"}</button>{course.status === "active" && <button type="button" disabled={aiBackupBusy || saving} onClick={() => void openSavedRevision(course)}>Controlled revision</button>}{course.status === "active" && <button type="button" className="unpublish-course" onClick={() => void unpublishForRevision(course)}>Unpublish for revision</button>}</div>{course.reviewComment && <p className="review-feedback"><MessageSquareText /> <span><b>{course.status === "rejected" ? "Changes requested" : "Review note"}</b>{course.reviewComment}</span></p>}</article>)}{visibleCourseItems.length === 0 && <div className="empty-state">{courseFilter === "attention" ? "No saved drafts currently need attention. Choose All courses to see the rest." : "No courses match this view."}</div>}</div>}</>}
       </section>
 
+      <div className="studio-view-panel" hidden={workspaceView !== "create"}>
       <section className="course-authoring-method">
         <header><div><p className="eyebrow">COURSE DESIGN METHOD</p><h2>Choose how you want to build or import this course</h2><p>Both methods populate the same six-stage Course Studio. You can switch methods without publishing or deleting the course currently open.</p></div><span><ShieldCheck /> Facilitator verification and formal UCC committee approval always apply</span></header>
         <div className="course-authoring-options">
@@ -2612,13 +2705,15 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
         </div>
       </section>
 
-      <div className="studio-inline-actions"><button type="button" disabled={!studioUndo.length} onClick={undoStudioChange}><Undo2 /> Undo last studio change</button></div>{authoringMethod === "ai" ? <AiCourseDesigner currentDraft={studioSnapshot() as unknown as Record<string,unknown>} hasSavedCourse={Boolean(draftId||revisionId)} canSaveDraft={draftStatus !== "active" || Boolean(revisionId)} reviewRequest={aiReviewRequest} onReviewOpened={() => setAiReviewRequest(null)} agentResume={aiAgentResume} onAgentResumed={() => setAiAgentResume(null)} onJourney={updateAiJourney} onApprove={applyAiProposal} onUseManual={() => setAuthoringMethod("manual")} onFindResources={() => {setStep("content");requestAnimationFrame(() => document.getElementById("lesson-resource-title")?.scrollIntoView({behavior:"smooth",block:"start"}));}} /> : <section className="manual-import-card">
+      {authoringMethod === "ai" ? <AiCourseDesigner currentDraft={studioSnapshot() as unknown as Record<string,unknown>} hasSavedCourse={Boolean(draftId||revisionId)} canSaveDraft={draftStatus !== "active" || Boolean(revisionId)} reviewRequest={aiReviewRequest} onReviewOpened={() => setAiReviewRequest(null)} agentResume={aiAgentResume} onAgentResumed={() => setAiAgentResume(null)} onJourney={updateAiJourney} onApprove={applyAiProposal} onUseManual={() => setAuthoringMethod("manual")} onFindResources={() => {setWorkspaceView("editor");setStep("content");requestAnimationFrame(() => document.getElementById("lesson-resource-title")?.scrollIntoView({behavior:"smooth",block:"start"}));}} /> : <section className="manual-import-card">
         <div className="manual-import-icon"><Pencil /></div>
         <div><p className="eyebrow">MANUAL DESIGN OR IMPORT</p><h2>Build every stage yourself or extract an editable starting draft</h2><p>Use the blank guided Studio for full manual control, or import PDF, PowerPoint, DOCX, TXT, Markdown, HTML or RTF. Searchable files use local extraction first; scanned/image-based PDF or slide content falls back to AI document extraction so the result is still editable.</p><div className="manual-import-notes"><span><CheckCircle2 /> All six design stages</span><span><CheckCircle2 /> Self-enrolment and free by default</span><span><ShieldCheck /> Facilitator review remains compulsory</span></div></div>
-        <div className="manual-import-actions"><button className="secondary-action" type="button" onClick={startNewCourse}><BookOpen /> Start a blank guided course</button><label><Upload /><b>{manualFile?.name ?? "Or choose a course manual"}</b><small>Supported document formats · maximum 25 MB</small><input type="file" accept=".pdf,.ppt,.pptx,.docx,.txt,.md,.html,.htm,.rtf" onChange={(event) => { setManualFile(event.target.files?.[0] ?? null); setManualImportInfo(""); }} /></label><button className="dialog-primary" disabled={!manualFile || importingManual} onClick={() => void createCourseFromManual()}>{importingManual ? "Extracting all course stages…" : "Import & extract"}</button></div>
+        <div className="manual-import-actions"><button className="secondary-action" type="button" onClick={() => void startManualCourse()}><BookOpen /> Start a blank guided course</button><label><Upload /><b>{manualFile?.name ?? "Or choose a course manual"}</b><small>Supported document formats · maximum 25 MB</small><input type="file" accept=".pdf,.ppt,.pptx,.docx,.txt,.md,.html,.htm,.rtf" onChange={(event) => { setManualFile(event.target.files?.[0] ?? null); setManualImportInfo(""); }} /></label><button className="dialog-primary" disabled={!manualFile || importingManual} onClick={() => void createCourseFromManual()}>{importingManual ? "Extracting all course stages…" : "Import & extract"}</button></div>
         {manualImportInfo && <div className="manual-import-result"><CheckCircle2 /><p><b>Editable manual draft generated</b>{manualImportInfo}</p></div>}
       </section>}
+      </div>
 
+      <div className="studio-view-panel" hidden={workspaceView !== "help"}>
       <section className="illustrative-guide-card">
         <div className="illustrative-guide-icon"><GraduationCap /></div>
         <div className="illustrative-guide-copy">
@@ -2633,7 +2728,9 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
           <div><a href="/tutorials/UCC-Facilitator-Course-Studio-Annotated-Guide.pdf" download><FileText /> Download PDF guide</a><a href="/tutorials/UCC-Facilitator-Course-Studio-Annotated-Guide.docx" download><FileCheck2 /> Download Word guide</a></div>
         </div>
       </section>
+      </div>
 
+      <div className="studio-editor-view" hidden={workspaceView !== "editor"}>
       {illustrativeTemplateLoaded && <section className="illustrative-loaded-banner"><ShieldCheck /><div><b>Illustrative template loaded — not yet saved</b><p>Explore every stage and use Preview as student. Before saving for real delivery, replace the example code, title, dates, external links, files and local case evidence.</p></div><button onClick={() => setTutorialOpen(true)}>View annotations</button></section>}
 
       <section className="studio-roadmap" aria-label="Course creation progress">
@@ -2753,15 +2850,16 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
         <div className="review-columns"><section><p className="eyebrow">{isBroaderCredential ? "CONSOLIDATED COMPONENTS" : "LEARNER PREVIEW · COURSE OUTLINE"}</p>{isBroaderCredential ? selectedComponentCourses.map((component, index) => <article className="review-programme-activity" key={component.id}><span>{index + 1}</span><div><b>{component.code} · {component.title}</b><p>{component.materials.length} learning blocks · {component.activities.filter((activity) => activity.required).length} required activities · {(component.assessmentConfig.questions ?? []).filter((question) => question.approved).length} approved assessment questions</p></div><CheckCircle2 /></article>) : <>{design.sections.map((section, sectionIndex) => <div className="review-section" key={section.id}><h3>{sectionIndex + 1}. {section.title}</h3>{materials.filter((material) => material.sectionId === section.id).map((material, index) => <article key={material.id ?? `${material.title}-${index}`}><span>{index + 1}</span><div><b>{material.title}</b><p>{material.kind} · {material.unitTitle} · {(material.outcomeIds ?? []).length} mapped outcomes</p></div><button onClick={() => setMaterials((items) => items.filter((item) => item !== material))}>Remove</button></article>)}</div>)}{courseActivities.map((activity, index) => <article className="review-programme-activity" key={activity.id}><span>{materials.length + index + 1}</span><div><b>{activity.title}</b><p>{activity.kind === "inline" ? "Section learning activity" : activity.kind === "colab" ? "Colab coding" : `${activity.discipline} virtual practical`} · {activity.required ? "required" : "optional"} · pass {activity.passMark}%</p></div><button onClick={() => setCourseActivities((items) => items.filter((item) => item.id !== activity.id))}>Remove</button></article>)}</>}</section><section><p className="eyebrow">ASSESSMENT & CREDENTIAL GATE</p>{design.outcomes.map((outcome, index) => <article key={outcome.id}><span>{index + 1}</span><div><b>{outcome.statement}</b><p>{outcome.skill} · {outcome.assessmentMethod}</p></div></article>)}{isBroaderCredential ? <article><span><Layers3 /></span><div><b>Component completion is the award evidence</b><p>Every selected component credential must be earned. Their existing activity, assessment and feedback rules remain authoritative; no duplicate assessment is created here.</p></div></article> : <article><span><FileCheck2 /></span><div><b>{questions.length} drafted questions · {approvedQuestions.length} approved</b><p>{questionFiles.length} source files · {attempts} attempts · pass mark {passMark}%</p></div></article>}<article className="ucc-certificate-review"><span><Award /></span><div><b>University of Cape Coast digital certificate</b><p>{certificateEnabled ? isBroaderCredential ? "Created once all required component credentials are present in the verified credential register." : "Generated after the approved award requirements, recorded attendance when applicable, and verified identity. Includes a live verification QR." : "Certificate generation is disabled for this course."}</p></div></article></section></div>
         <div className="publish-actions"><button className="secondary-action" onClick={() => setStep("assessment")}>Return to editing</button><button className="secondary-action" disabled={saving || (draftStatus === "active" && !revisionId)} onClick={() => void saveCourse("draft")}><FileCheck2 /> {saving ? "Saving…" : "Save as draft"}</button><button className="dialog-primary" disabled={saving || !quality.ready} onClick={() => void saveCourse("review")}><ShieldCheck /> {saving ? "Submitting…" : "Submit version for UCC review"}</button></div>
       </div>}
+      </div>
     </section>
 
-    <aside className="studio-assurance-panel">
+    <aside className="studio-assurance-panel" hidden={workspaceView !== "editor"}>
       <section className="studio-overall-progress"><div><p className="eyebrow">COURSE ASSURANCE</p><span>{studioProgress}%</span></div><h2>{completedStudioSteps === studioSteps.length ? "All stages complete" : `${studioSteps.length - completedStudioSteps} ${studioSteps.length - completedStudioSteps === 1 ? "stage" : "stages"} need attention`}</h2><p>Checks update instantly as you work. A stage turns green only when every required item is complete.</p><Progress value={studioProgress} /></section>
 
-      <section className="studio-step-checks">
-        <header><div><span>STEP {currentStudioStep.number}</span><b>{currentStudioStep.label} checks</b></div><em>{currentStudioStep.checks.filter((check) => check.passed).length}/{currentStudioStep.checks.length}</em></header>
+      <details className="studio-step-checks">
+        <summary><div><span>STEP {currentStudioStep.number}</span><b>{currentStudioStep.label} checks</b></div><em>{currentStudioStep.checks.filter((check) => check.passed).length}/{currentStudioStep.checks.length} complete</em><ChevronDown /></summary>
         <div>{currentStudioStep.checks.map((check) => <article className={check.passed ? "passed" : "pending"} key={check.label}>{check.passed ? <CheckCircle2 /> : <Clock3 />}<div><b>{check.label}</b><p>{check.passed ? "Complete" : check.detail}</p></div></article>)}</div>
-      </section>
+      </details>
 
       <section className="studio-next-guidance"><Gauge /><div><b>What to do now</b><p>{currentStudioStep.guidance}</p></div></section>
 
