@@ -49,6 +49,13 @@ try {
   const providerRequest=JSON.parse(readFileSync(capture,'utf8'));assert.equal(providerRequest.text.format.name,'course_agent');assert.match(providerRequest.input,/procurement officers/i);
   checks.push('A saved conversation accepts and retains all 12 suggestions from a simulated provider');
   result=await api('outsider','/api/course-ai/jobs');assert.ok(!result.data.jobs.some(item=>item.id===id));
+  const proposals=await api('owner','/api/course-ai/jobs?view=course-proposals');
+  assert.ok(proposals.data.jobs.some(item=>item.id==='simulated-outline'));
+  assert.ok(proposals.data.jobs.some(item=>item.id==='simulated-lessons'));
+  assert.ok(!proposals.data.jobs.some(item=>item.mode==='agent'));
+  const otherProposals=await api('outsider','/api/course-ai/jobs?view=course-proposals');
+  assert.ok(!otherProposals.data.jobs.some(item=>item.id==='simulated-lessons'));
+  checks.push('The studio lists the owner’s saved course proposals separately from conversations');
   const invalidRequest={...request,messages:[{role:'user',content:'invalid-format-request'}]};result=await api('owner','/api/course-ai/agent',invalidRequest);assert.equal(result.response.status,202);const invalidId=result.data.job.id;
   let invalidJob;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');invalidJob=list.data.jobs.find(item=>item.id===invalidId);if(invalidJob?.status==='completed'||invalidJob?.status==='failed')break;await new Promise(r=>setTimeout(r,100));}
   assert.equal(invalidJob?.status,'failed');assert.match(invalidJob.error,/request is saved.*Retry/i);assert.doesNotMatch(invalidJob.error,/origin|too_big|\"path\"/);

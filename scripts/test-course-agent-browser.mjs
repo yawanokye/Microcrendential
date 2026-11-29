@@ -38,6 +38,27 @@ try {
   const existingTitle=await page.locator('.studio-command-bar h2').innerText();await saved.filter({hasText:'lessons'}).getByRole('button',{name:'Review saved proposal'}).click();dialog=page.getByRole('dialog');
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
   checks.push('Facilitators can reorder an outline, preserve an existing course and undo approved draft changes');
+  const aiHome=page.locator('.studio-ai-home');await aiHome.getByRole('heading',{name:'Saved AI proposals'}).waitFor();
+  const generated=aiHome.locator('article').filter({hasText:'Lessons and activities ready to review'});
+  await generated.getByRole('button',{name:'Review as a new course'}).click();dialog=page.getByRole('dialog');
+  await dialog.getByText('Generated lessons and learning blocks',{exact:false}).waitFor();
+  assert.equal(await dialog.getByRole('button',{name:'Apply selected changes'}).isEnabled(),false);
+  await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
+  await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
+  await dialog.getByRole('button',{name:'Apply selected changes'}).click();
+  assert.equal(await page.locator('.studio-command-bar h2').innerText(),'Procurement evidence and responsible decisions');
+  const applied=page.locator('.studio-ai-applied');assert.match(await applied.innerText(),/not saved yet/i);
+  await applied.getByRole('button',{name:'Review lessons'}).click();await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
+  await applied.getByRole('button',{name:'Save draft'}).click();await applied.getByText(/AI additions were saved as a draft/).waitFor();
+  page.once('dialog',dialog=>void dialog.accept());await page.reload();
+  const savedCourse=page.locator('.course-portfolio article').filter({hasText:'Procurement evidence and responsible decisions'});await savedCourse.getByRole('button',{name:'Open editor'}).click();
+  assert.equal(await page.locator('.studio-command-bar h2').innerText(),'Procurement evidence and responsible decisions');
+  await page.getByLabel('Jump to any stage').selectOption('content');await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
+  assert.ok(await page.locator('.section-content-workspace-list').getByText('Evaluate evidence',{exact:false}).count()>0);
+  const recover=page.locator('.studio-ai-recovery');await recover.locator('summary').click();
+  const previousCopy=recover.locator('.studio-ai-copy').filter({hasText:existingTitle});await previousCopy.getByRole('button',{name:'Restore copy'}).first().click();
+  await page.getByText('Working copy restored. Save the draft when ready.').waitFor();assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);
+  checks.push('Saved proposals open as separate courses, are applied and saved, can be reopened and keep a recoverable copy of earlier work');
   await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));assert.deepEqual(errors,[]);checks.push('Agent controls render without page errors or horizontal overflow on a phone');
   console.log(JSON.stringify({passed:checks.length,checks,liveAi:'No. The provider was simulated.'}));
 }catch(error){console.error(logs.slice(-4000));throw error;}finally{await browser?.close();server.kill('SIGTERM');}
