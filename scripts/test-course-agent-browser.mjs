@@ -18,7 +18,7 @@ const checks=[],errors=[];let browser;
 try {
   let ready=false;for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health/live')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert.ok(ready);
   browser=await playwright.chromium.launch({headless:true,executablePath:process.env.TEST_CHROMIUM_EXECUTABLE||playwright.chromium.executablePath(),args:process.env.TEST_CHROMIUM_EXECUTABLE?['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']:[]});
-  const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'ucc_render_session',value:cookie('owner'),url:origin}]);const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'ucc_render_session',value:cookie('owner'),url:origin}]);const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>void dialog.accept());
   let agentRequest,readingRequest;
   await page.route('**/api/course-ai/design',async route=>{
     const request=route.request();
@@ -78,7 +78,7 @@ try {
   await applied.getByRole('button',{name:'Review lessons'}).click();await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
   await showCreate();await taskbar.getByRole('button',{name:'Next: Save draft'}).waitFor();
   await page.waitForFunction(async()=>{const response=await fetch('/api/delivery?area=recovery',{cache:'no-store'});const data=await response.json();return data.items?.some(row=>{try{const value=JSON.parse(row.payload_json);return row.draft_key.startsWith('ai-applied:')&&value.courseTitle==='Procurement evidence and responsible decisions'&&value.aiJourney?.phase==='applied'&&value.aiApplied?.saved===false;}catch{return false;}});});
-  page.once('dialog',dialog=>void dialog.accept());await page.reload();await showCreate();await page.locator('.studio-ai-recovery').waitFor();
+  await page.reload();await showCreate();await page.locator('.studio-ai-recovery').waitFor();
   await taskbar.getByRole('button',{name:'Next: Restore the working copy'}).click();console.log(JSON.stringify({recoveryOpen:await page.locator('#ai-working-copies').evaluate(element=>element.open),workingCopies:await page.locator('.studio-ai-copy').allTextContents()}));const aiCopy=page.locator('.studio-ai-copy').filter({hasText:'Procurement evidence and responsible decisions'});await aiCopy.getByRole('button',{name:'Restore copy'}).first().click();
   await taskbar.getByRole('button',{name:'Next: Save draft'}).click();await taskbar.getByRole('button',{name:'Next: Review course for approval'}).waitFor();
   await page.locator('.studio-command-bar').getByRole('button',{name:'Preview as student'}).click();
@@ -93,7 +93,7 @@ try {
   await lessonPreview.getByRole('button',{name:'Close',exact:true}).click();await coursePreview.getByRole('button',{name:'Close',exact:true}).click();
   checks.push('A failed preview is not shown as passed and results do not carry into the next activity');
   await page.waitForFunction(()=>JSON.parse(sessionStorage.getItem('ucc-ai-journey:owner@example.test')||'{}').phase==='saved');
-  page.once('dialog',dialog=>void dialog.accept());await page.reload();
+  await page.reload();
   await workspace.getByRole('button',{name:/Saved courses/}).click();
   const savedCourse=page.locator('.course-portfolio article').filter({hasText:'Procurement evidence and responsible decisions'});await savedCourse.waitFor();await savedCourse.getByText(/quality checks? need/).waitFor();
   assert.equal(await page.locator('.course-portfolio article').filter({hasText:'E2E-NATIVE'}).isVisible(),false);
