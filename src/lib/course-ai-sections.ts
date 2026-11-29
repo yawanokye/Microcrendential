@@ -1,18 +1,18 @@
 import { normalizeCourseDesign, type CourseDesign } from "./course-design";
 import type { CourseAiProposal, GenerateInput } from "./course-ai";
 import { selectSectionSource } from "./course-source";
-export function approvedCourseOutline(input: GenerateInput): { title: string; design: CourseDesign } {
-  let raw: { title?: string; design?: CourseDesign };
+export function approvedCourseOutline(input: GenerateInput): { title: string; description?: string; discipline?: string; design: CourseDesign } {
+  let raw: { title?: string; description?: string; discipline?: string; design?: CourseDesign };
   try { raw = JSON.parse(input.approvedOutline || ""); } catch { throw new Error("Approve a valid course outline before developing sections."); }
   if (!raw.title?.trim() || !Array.isArray(raw.design?.sections) || raw.design.sections.length < 1 || raw.design.sections.length > 12 || !raw.design.sections.every(s => s.id && s.title?.trim()) || new Set(raw.design.sections.map(s => s.id)).size !== raw.design.sections.length) throw new Error("The approved outline needs 1–12 distinct sections with titles.");
   if (!Array.isArray(raw.design.outcomes) || raw.design.outcomes.length < 2 || raw.design.outcomes.length > 8 || !raw.design.outcomes.every(o => o.id && o.statement?.trim()) || new Set(raw.design.outcomes.map(o => o.id)).size !== raw.design.outcomes.length) throw new Error("Confirm 2–8 distinct learning outcomes in the outline.");
-  return { title: raw.title.slice(0, 240), design: normalizeCourseDesign(raw.design) };
+  return { title: raw.title.slice(0, 240), description: typeof raw.description === "string" ? raw.description.slice(0, 5000) : undefined, discipline: typeof raw.discipline === "string" ? raw.discipline.slice(0, 160) : undefined, design: normalizeCourseDesign(raw.design) };
 }
 export function inputForSection(input: GenerateInput, index: number) {
   const outline = approvedCourseOutline(input), section = outline.design.sections[index];
   if (!section) throw new Error("The requested section is outside the approved outline.");
   const selected = selectSectionSource(input.sourceText, input.sourceSpans || [], `${section.title} ${section.description}`);
-  return { input: { ...input, stage: "lessons" as const, sectionCount: 1, sectionTopic: `${section.title}: ${section.description}`, preferredTitle: outline.title, sourceText: selected.text, sourceSpans: selected.spans, approvedOutline: JSON.stringify({ title: outline.title, design: { ...outline.design, sections: [section] } }) }, ranges: selected.originalRanges, weakMatch: selected.weakMatch };
+  return { input: { ...input, stage: "lessons" as const, sectionCount: 1, sectionTopic: `${section.title}: ${section.description}`, preferredTitle: outline.title, sourceText: selected.text, sourceSpans: selected.spans, approvedOutline: JSON.stringify({ title: outline.title, description: outline.description, discipline: outline.discipline, design: { ...outline.design, sections: [section] } }) }, ranges: selected.originalRanges, weakMatch: selected.weakMatch };
 }
 export function analysedCharacterCount(ranges: { start: number; end: number }[]) {
   const ordered = ranges.slice().sort((a, b) => a.start - b.start); let total = 0, end = 0;
@@ -21,7 +21,11 @@ export function analysedCharacterCount(ranges: { start: number; end: number }[])
 export function combineSectionProposals(input: GenerateInput, proposals: CourseAiProposal[]): CourseAiProposal {
   const outline = approvedCourseOutline(input); if (proposals.length !== outline.design.sections.length) throw new Error("All approved sections must be completed before review.");
   const combined = structuredClone(proposals[0]); combined.id = crypto.randomUUID(); combined.mode = input.mode; combined.stage = "lessons";
-  combined.draft.title = outline.title; combined.draft.design = outline.design; combined.draft.materials = []; combined.draft.activities = []; combined.draft.assessmentConfig.questions = []; combined.sectionSuggestions = []; combined.warnings = [];
+  combined.draft.title = outline.title;
+  if (outline.description?.trim()) combined.draft.description = outline.description;
+  if (outline.discipline?.trim()) combined.draft.discipline = outline.discipline;
+  combined.draft.design = outline.design; combined.draft.materials = []; combined.draft.activities = []; combined.draft.assessmentConfig.questions = []; combined.sectionSuggestions = []; combined.warnings = [];
+  if (!outline.description?.trim()) combined.warnings.push("The approved outline did not include a full course description. Review the summary, which may describe one section, before applying it.");
   const ranges: { start: number; end: number }[] = [], labels = new Set<string>();
   proposals.forEach((proposal, index) => {
     const section = outline.design.sections[index], prefix = `ai-section-${index + 1}-`, materialIds = new Map(proposal.draft.materials.map(m => [m.id, `${prefix}${m.id}`]));
