@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { friendlyAgentError, summarizeCourseForAgent, type AgentMessage, type AgentReply } from "@/lib/course-ai-agent";
 
@@ -10,9 +10,12 @@ type AgentJob = {
   proposal?: { mode: "agent"; provider: string; model: string; reply: AgentReply };
 };
 
-export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }: {
+export function AiCourseAgent({ currentDraft, provider, available, onUseBrief, onReplyReady, resumeRequest, onResumed }: {
   currentDraft: Record<string, unknown>; provider: string; available?: boolean;
   onUseBrief: (reply: AgentReply, mode: "idea" | "improve") => void;
+  onReplyReady: (id: string) => void;
+  resumeRequest?: { token: number; id: string; applyBrief: boolean; mode: "idea" | "improve" } | null;
+  onResumed?: () => void;
 }) {
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [input, setInput] = useState("");
@@ -21,26 +24,32 @@ export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }:
   const [pendingId, setPendingId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [jobsLoaded, setJobsLoaded] = useState(false);
+  const replyCallback = useRef(onReplyReady), lastResume = useRef<number | null>(null), mounted = useRef(false);
+  useEffect(() => { replyCallback.current = onReplyReady; }, [onReplyReady]);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const loadJobs = useCallback(async () => {
     try {
-      const response = await fetch("/api/course-ai/jobs");
+      const response = await fetch("/api/course-ai/jobs?view=agent");
       if (!response.ok) return;
       const data = await response.json() as { jobs?: AgentJob[] };
+      if (!mounted.current) return;
       const agentJobs = (data.jobs || []).filter(job => job.mode === "agent");
-      setJobs(agentJobs);
+      setJobs(agentJobs); setJobsLoaded(true);
       if (!pendingId) return;
       const job = agentJobs.find(item => item.id === pendingId);
       if (job?.status === "completed" && job.proposal?.reply) {
         setMessages([...(job.agentMessages || []), { role: "assistant", content: job.proposal.reply.reply }]);
         setReply(job.proposal.reply);
+        replyCallback.current(job.id);
         setPendingId("");
       } else if (job?.status === "failed") {
         setMessages(job.agentMessages || []);
         setError(friendlyAgentError(job.error));
         setPendingId("");
       }
-    } catch { /* A saved request can be reopened after the connection returns. */ }
+    } catch { if (mounted.current) setJobsLoaded(true); /* A saved request can be reopened after the connection returns. */ }
   }, [pendingId]);
 
   useEffect(() => {
@@ -71,15 +80,29 @@ export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }:
     } finally { setSubmitting(false); }
   };
 
-  const openJob = (job: AgentJob) => {
+  const openJob = (job: AgentJob, report = true) => {
     setError(""); setReply(null);
     setMessages(job.agentMessages || []);
     if (job.status === "completed" && job.proposal?.reply) {
       setMessages([...(job.agentMessages || []), { role: "assistant", content: job.proposal.reply.reply }]);
       setReply(job.proposal.reply);
+      if (report) replyCallback.current(job.id);
     } else if (job.status === "queued" || job.status === "running") setPendingId(job.id);
     else if (job.status === "failed") setError(friendlyAgentError(job.error));
   };
+
+  useEffect(() => {
+    if (!resumeRequest || lastResume.current === resumeRequest.token || !jobsLoaded) return;
+    lastResume.current = resumeRequest.token;
+    const job=jobs.find(item=>item.id===resumeRequest.id);
+    if (!job) setError("This saved conversation could not be found. Open another saved agent request or start a new conversation.");
+    else {
+      openJob(job,!resumeRequest.applyBrief);
+      if (resumeRequest.applyBrief && job.status === "completed" && job.proposal?.reply) onUseBrief(job.proposal.reply,resumeRequest.mode);
+      requestAnimationFrame(() => document.getElementById(resumeRequest.applyBrief ? "ai-course-brief" : "ai-agent-brief")?.scrollIntoView({behavior:"smooth",block:"start"}));
+    }
+    onResumed?.();
+  }, [resumeRequest,jobs,jobsLoaded,onUseBrief,onResumed]);
 
   const retry = async (id: string) => {
     setSubmitting(true); setError("");
@@ -107,7 +130,7 @@ export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }:
       <textarea id="course-agent-message" maxLength={3000} value={input} onChange={event => setInput(event.target.value)} placeholder="For example: Help me plan a six-week CPD course for procurement officers in Ghana." />
       <div className="studio-inline-actions"><button type="submit" disabled={busy || !input.trim() || available === false}>{busy ? "Waiting for the agent…" : "Ask the agent"}</button><button type="button" disabled={busy} onClick={() => { setMessages([]); setReply(null); setInput(""); setError(""); }}>Start a new conversation</button></div>
     </form>
-    {reply && <div className="course-agent-brief">
+    {reply && <div className="course-agent-brief" id="ai-agent-brief">
       <h4>Suggested course brief</h4>
       <dl><div><dt>Course</dt><dd>{reply.title || "To be decided"}</dd></div><div><dt>Audience</dt><dd>{reply.audience || "To be decided"}</dd></div><div><dt>Learning goals</dt><dd>{reply.goals || "To be decided"}</dd></div><div><dt>Level and duration</dt><dd>{reply.level || "To be decided"}{reply.durationHours ? ` · ${reply.durationHours} hours` : ""}</dd></div><div><dt>Delivery and award</dt><dd>{reply.deliveryMode || "To be decided"}{reply.awardType ? ` · ${reply.awardType}` : ""}</dd></div></dl>
       {reply.recommendations.length > 0 && <><h4>Recommendations to review</h4><ul>{reply.recommendations.map((item, index) => <li key={index}>{item}</li>)}</ul></>}

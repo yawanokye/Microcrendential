@@ -52,6 +52,8 @@ try {
   assert.equal(job?.status,'completed',job?.error);assert.equal(job.proposal.reply.awardType,'CPD');assert.equal(job.proposal.reply.recommendations.length,12);assert.equal(job.agentMessages[0].content,request.messages[0].content);
   const providerRequest=JSON.parse(readFileSync(capture,'utf8'));assert.equal(providerRequest.text.format.name,'course_agent');assert.match(providerRequest.input,/procurement officers/i);
   checks.push('A saved conversation accepts and retains all 12 suggestions from a simulated provider');
+  const conversations=await api('owner','/api/course-ai/jobs?view=agent');assert.ok(conversations.data.jobs.some(item=>item.id===id));assert.ok(conversations.data.jobs.every(item=>item.mode==='agent'));
+  const privateConversations=await api('outsider','/api/course-ai/jobs?view=agent');assert.ok(!privateConversations.data.jobs.some(item=>item.id===id));
   result=await api('outsider','/api/course-ai/jobs');assert.ok(!result.data.jobs.some(item=>item.id===id));
   const proposals=await api('owner','/api/course-ai/jobs?view=course-proposals');
   assert.ok(proposals.data.jobs.some(item=>item.id==='simulated-outline'));
@@ -70,6 +72,10 @@ try {
   result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,429);
   result=await api('admin','/api/course-ai/jobs',{dailyLimit:null,institutionDailyLimit:null},'PATCH');assert.equal(result.response.status,200);assert.equal(result.data.dailyLimit,null);assert.equal(result.data.institutionDailyLimit,null);
   result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,202,JSON.stringify(result.data));
+  const finalAgent=result.data.job.id;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs?view=agent');if(['completed','failed'].includes(list.data.jobs.find(item=>item.id===finalAgent)?.status))break;await new Promise(r=>setTimeout(r,100));}
+  const approved=proposals.data.jobs.find(item=>item.id==='simulated-outline').proposal.draft;
+  result=await api('owner','/api/course-ai/jobs',{id:'simulated-outline',action:'develop',approvedOutline:JSON.stringify({title:approved.title,description:approved.description,discipline:approved.discipline,design:approved.design})});assert.equal(result.response.status,202,JSON.stringify(result.data));
+  const developedId=result.data.job.id;const tracked=await api('owner','/api/course-ai/jobs?view=course-proposals');assert.equal(tracked.data.jobs.find(item=>item.id===developedId)?.outlineApproved,true);
   checks.push('Only administrators can set or remove daily limits, and removing them permits new requests');
   assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
   checks.push('Saved agent requests are owner-only, share AI usage limits and never modify the course');
