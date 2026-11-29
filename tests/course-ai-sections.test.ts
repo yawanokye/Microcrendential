@@ -32,5 +32,14 @@ test("Saved section generation survives a provider failure and resumes only unfi
   } finally { globalThis.fetch = original; if (key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = key; }
 });
 test("Sectioned requests reserve every planned call before generation starts", async () => {
-  await getRawDb().prepare("INSERT OR REPLACE INTO platform_settings(setting_key,setting_value) VALUES('course_ai_daily_limit','1')").run(); assert.throws(() => queueCourseAi("limited@example.test", input), /needs 2 provider calls/);
+  await getRawDb().prepare("INSERT OR REPLACE INTO platform_settings(setting_key,setting_value) VALUES('course_ai_daily_limit','1')").run(); assert.throws(() => queueCourseAi("limited@example.test", input), /needs 2 AI calls/);
+});
+test("Reassembling finished saved sections does not consume another AI call", async () => {
+  const db=getRawDb();
+  await db.prepare("INSERT OR REPLACE INTO platform_settings(setting_key,setting_value) VALUES('course_ai_daily_limit','1'),('course_ai_institution_daily_limit','1')").run();
+  await db.prepare("INSERT INTO course_ai_jobs(id,owner_email,input_json,status,request_units) VALUES('complete-sections','resume@example.test',?,'failed',2)").bind(JSON.stringify(input)).run();
+  await db.prepare("INSERT INTO course_ai_job_sections(job_id,section_index,status,proposal_json) VALUES('complete-sections',0,'completed','{}'),('complete-sections',1,'completed','{}')").run();
+  const retry=queueCourseAi('resume@example.test',input,'complete-sections');
+  const row=await db.prepare('SELECT request_units FROM course_ai_jobs WHERE id=?').bind(retry).first<{request_units:number}>();
+  assert.equal(row?.request_units,0);
 });
