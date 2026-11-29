@@ -461,11 +461,12 @@
 .ai-proposal-warnings svg { width:20px; }
 .ai-proposal-warnings p { margin:4px 0 0; font-size:8px; }
 .ai-proposal-actions { position:sticky; bottom:-1px; display:flex; justify-content:flex-end; gap:9px; padding:13px 0 2px; background:#fff; border-top:1px solid #e0e7e8; }
-.self-enrolment-policy { grid-column:1/-1; display:grid; grid-template-columns:30px 1fr; gap:9px; align-items:center; padding:12px; color:#155f54; background:#e9f8f4; border:1px solid #90cabe; border-radius:10px; }
+.self-enrolment-policy { grid-column:1/-1; display:grid; grid-template-columns:30px minmax(0,1fr); gap:9px; align-items:start; padding:12px; color:#155f54; background:#e9f8f4; border:1px solid #90cabe; border-radius:10px; }
 .self-enrolment-policy>svg { width:22px; }
+.self-enrolment-policy>span:only-child { grid-column:1/-1; }
 .self-enrolment-policy span,.self-enrolment-policy b { display:block; }
-.self-enrolment-policy span { font-size:8px; line-height:1.5; }
-.self-enrolment-policy b { margin-bottom:2px; font-size:9px; }
+.self-enrolment-policy span { font-size:14px; line-height:1.5; }
+.self-enrolment-policy b { margin-bottom:2px; font-size:15px; }
 .fee-switch { align-content:start; padding:11px!important; background:#f7fafb; border:1px solid #d0dee2; border-radius:10px; }
 .fee-switch>span { display:flex; align-items:center; gap:8px; min-height:28px; }
 .fee-switch>input { margin-top:7px; }
