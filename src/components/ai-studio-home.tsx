@@ -23,7 +23,7 @@ export function AiStudioHome({ onStartNew, onOpenAgent, onOpenRequests, onReview
 
   const loadJobs = useCallback(async () => {
     try {
-      const response = await fetch("/api/course-ai/jobs?view=course-proposals");
+      const response = await fetch("/api/course-ai/jobs?view=course-proposals", {cache:"no-store"});
       if (!response.ok) throw new Error();
       const data = await response.json() as { jobs?: SavedCourseAiJob[] };
       setJobs(data.jobs || []); setError("");
@@ -33,7 +33,7 @@ export function AiStudioHome({ onStartNew, onOpenAgent, onOpenRequests, onReview
   useEffect(() => { void loadJobs(); const timer = window.setInterval(() => void loadJobs(), 10000); return () => window.clearInterval(timer); }, [loadJobs, journey?.jobId]);
   useEffect(() => {
     let cancelled = false;
-    void fetch("/api/delivery?area=recovery").then(async response => {
+    void fetch("/api/delivery?area=recovery", {cache:"no-store"}).then(async response => {
       if (!response.ok) return;
       const data = await response.json() as { items?: { draft_key: string; payload_json: string; updated_at: string }[] };
       const entries: WorkingCopy[] = [];

@@ -1911,8 +1911,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     setCourseCode(snapshot.code);setCourseTitle(snapshot.title);setDiscipline(snapshot.discipline);setDescription(snapshot.description);setDesign(snapshot.design);setMaterials(snapshot.materials);setCourseActivities(snapshot.activities);setAssessmentModes(snapshot.assessmentModes);setPassMark(snapshot.assessmentConfig.passMark);setAttempts(snapshot.assessmentConfig.attempts);setQuestions(snapshot.assessmentConfig.questions as unknown as AssessmentQuestion[]);setQuestionFiles(snapshot.assessmentConfig.questionFiles as AssessmentSourceFile[]);setGateRequired(snapshot.gateRequired);setQuestionLimit(snapshot.questionLimit);setCertificateEnabled(snapshot.certificateEnabled);
   };
   const undoStudioChange = () => { const previous=studioUndo.at(-1);if(!previous)return;restoreSnapshot(previous.snapshot);setDraftId(previous.draftId);setRevisionId(previous.revisionId);setDraftVersion(previous.version);setDraftStatus(previous.status);setStudioUndo(items=>items.slice(0,-1));setAiApplied(null);setAiEditorReady(false);setAiJourney(current=>current?.phase==="applied"?{...current,phase:"lessons"}:current);toast.success("Previous studio state restored. Save the draft when ready."); };
-  const applyAiProposal = (draft:CourseAiProposal["draft"],meta:CourseAiMeta) => {
-    rememberStudio();
+  const applyAiProposal = async (draft:CourseAiProposal["draft"],meta:CourseAiMeta) => {
     const current=studioSnapshot();
     const preserve=meta.mode==="improve"||hasExistingStudioWork(current as unknown as Record<string,unknown>,Boolean(draftId||revisionId));
     const next=preserve?mergeAiDraft(current,draft,meta.selection):{
@@ -1922,9 +1921,15 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
       questionLimit:Math.max(current.questionLimit,draft.assessmentConfig.questions.length),
       assessmentConfig:{...draft.assessmentConfig,passMark:current.assessmentConfig.passMark,attempts:current.assessmentConfig.attempts,questionFiles:current.assessmentConfig.questionFiles,questions:draft.assessmentConfig.questions.map(q=>({...q,approved:false,previewed:false}))},
     };
-    restoreSnapshot(next);
-    setAiJourney(current=>({...(current||{}),phase:"applied",jobId:meta.jobId,mode:meta.mode,title:next.title}));setAiEditorReady(true);
-    setAiApplied({blocks:Math.max(0,next.materials.length-(preserve?current.materials.length:0)),activities:Math.max(0,next.activities.length-(preserve?current.activities.length:0)),questions:Math.max(0,next.assessmentConfig.questions.length-(preserve?current.assessmentConfig.questions.length:0)),saved:false});
+    const nextJourney:AiJourney={...(aiJourney||{}),phase:"applied",jobId:meta.jobId,mode:meta.mode,title:next.title,separate:aiJourney?.separate ?? !preserve,courseId:draftId,revisionId};
+    const nextApplied={blocks:Math.max(0,next.materials.length-(preserve?current.materials.length:0)),activities:Math.max(0,next.activities.length-(preserve?current.activities.length:0)),questions:Math.max(0,next.assessmentConfig.questions.length-(preserve?current.assessmentConfig.questions.length:0)),saved:false};
+    const copy={courseTitle:next.title,courseCode:next.code,description:next.description,discipline:next.discipline,design:next.design,materials:next.materials,courseActivities:next.activities,assessmentModes:next.assessmentModes,questions:next.assessmentConfig.questions,questionFiles:next.assessmentConfig.questionFiles,gateRequired:next.gateRequired,questionLimit:next.questionLimit,certificateEnabled:next.certificateEnabled,passMark:next.assessmentConfig.passMark,attempts:next.assessmentConfig.attempts,draftId,revisionId,draftVersion,draftStatus,aiJourney:nextJourney,aiApplied:nextApplied};
+    try {
+      const response=await fetch("/api/delivery",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"recovery",key:`ai-applied:${crypto.randomUUID()}`,value:copy})});
+      if (!response.ok) throw new Error();
+      setAiRecoveryRefresh(value=>value+1);
+    } catch { toast.warning("A recovery copy could not be saved. Save the course draft before leaving this page."); }
+    rememberStudio();restoreSnapshot(next);setAiJourney(nextJourney);setAiEditorReady(true);setAiApplied(nextApplied);
     setContentSectionId(next.design.sections[0]?.id||"section-1");setAuthoringMethod("ai");setLearnerPreviewOpen(false);setIllustrativeTemplateLoaded(false);
     if(meta.suggestions[0]){setQuery(meta.suggestions[0].openResourceQuery);setYoutubeSearchUrl(meta.suggestions[0].youtubeSearchUrl);}
   };
