@@ -4,6 +4,7 @@ import { AGENT_RESPONSE_ERROR, summarizeCourseForAgent, agentCourseSummarySchema
 import { generateCourseAgentTurn } from "../src/lib/course-ai";
 import { hasExistingStudioWork } from "../src/lib/ai-draft-merge";
 import { defaultCourseDesign } from "../src/lib/course-design";
+import { courseAuthorSource, publicCourseAiError } from "../src/lib/course-ai-display";
 
 const draft = {
   title: "Procurement practice", code: "PROC-1", description: "Make responsible decisions.", fee: 800,
@@ -75,4 +76,12 @@ test("A generated proposal must merge into existing or saved work", () => {
   assert.equal(hasExistingStudioWork({ design }), false);
   design.priceGhs=150;
   assert.equal(hasExistingStudioWork({ design }), true);
+});
+
+test("Course authoring hides service identifiers without removing genuine source attribution", () => {
+  assert.equal(courseAuthorSource("AI-assisted draft · OpenAI"), "AI-assisted draft");
+  assert.equal(courseAuthorSource("AI-assisted draft · Google Vertex AI"), "AI-assisted draft");
+  assert.equal(courseAuthorSource("OpenAI safety research"), "OpenAI safety research");
+  assert.doesNotMatch(publicCourseAiError("OpenAI request failed for gpt-6.1-terra"), /openai|gpt-6/i);
+  assert.equal(publicCourseAiError("Your daily AI limit was reached."), "Your daily AI limit was reached.");
 });

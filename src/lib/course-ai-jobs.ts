@@ -13,15 +13,14 @@ export function ensureAiTables() {
   if (!columns.some(c => c.name === "request_units")) getRawDb().exec("ALTER TABLE course_ai_jobs ADD COLUMN request_units INTEGER NOT NULL DEFAULT 1");
   getRawDb().exec(`CREATE TABLE IF NOT EXISTS course_ai_job_sections(job_id TEXT NOT NULL,section_index INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'queued',proposal_json TEXT,error TEXT,PRIMARY KEY(job_id,section_index));`);
 }
-export function aiDailyLimit() {
-  const configured=getRawDb().transaction(native=>native.prepare("SELECT setting_value FROM platform_settings WHERE setting_key='course_ai_daily_limit'").get()) as {setting_value:string}|undefined;
-  return Math.min(500,Math.max(1,Number(configured?.setting_value)||Number(process.env.COURSE_AI_DAILY_LIMIT)||30));
+function savedDailyLimit(key: string): number | null {
+  const configured=getRawDb().read(native=>native.prepare("SELECT setting_value FROM platform_settings WHERE setting_key=?").get(key)) as {setting_value:string}|undefined;
+  if (!configured || configured.setting_value === "unlimited") return null;
+  const value=Number(configured.setting_value);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
-export function aiInstitutionDailyLimit() {
-  const configured=getRawDb().read(native=>native.prepare("SELECT setting_value FROM platform_settings WHERE setting_key='course_ai_institution_daily_limit'").get()) as {setting_value:string}|undefined;
-  const value=Number(configured?.setting_value)||Number(process.env.COURSE_AI_INSTITUTION_DAILY_LIMIT)||150;
-  return Math.min(10_000,Math.max(1,Math.floor(value)));
-}
+export function aiDailyLimit(): number | null { return savedDailyLimit("course_ai_daily_limit"); }
+export function aiInstitutionDailyLimit(): number | null { return savedDailyLimit("course_ai_institution_daily_limit"); }
 export function aiEstimatedCost(inputTokens:number,outputTokens:number) {
   if(!process.env.COURSE_AI_INPUT_USD_PER_MILLION?.trim()||!process.env.COURSE_AI_OUTPUT_USD_PER_MILLION?.trim())return null;
   const input=Number(process.env.COURSE_AI_INPUT_USD_PER_MILLION),output=Number(process.env.COURSE_AI_OUTPUT_USD_PER_MILLION);
@@ -34,11 +33,11 @@ export function queueCourseAi(owner: string, input: GenerateInput, resumeFrom?: 
     const previous = resumeFrom ? native.prepare("SELECT status,input_json FROM course_ai_jobs WHERE id=? AND owner_email=?").get(resumeFrom, owner) as {status:string;input_json:string}|undefined : undefined;
     if (resumeFrom && (!previous || previous.status !== "failed" || previous.input_json !== JSON.stringify(input))) throw new Error("Only your unchanged failed request can resume saved sections.");
     const completed = sections && resumeFrom ? native.prepare("SELECT section_index,proposal_json FROM course_ai_job_sections WHERE job_id=? AND status='completed'").all(resumeFrom) as {section_index:number;proposal_json:string}[] : [];
-    const units = Math.max(1, sections - completed.length);
+    const units = sections ? Math.max(0, sections - completed.length) : 1;
     const count = native.prepare("SELECT COALESCE(SUM(request_units),0) n FROM course_ai_jobs WHERE owner_email=? AND date(created_at)=date('now')").get(owner) as { n: number };
-    if (count.n + units > limit) throw new Error(`This request needs ${units} provider calls and would exceed your daily AI limit. Continue manually or contact the administrator.`);
+    if (units > 0 && limit !== null && count.n + units > limit) throw new Error(`This request needs ${units} AI calls and would exceed your daily AI limit. Continue manually or contact the administrator.`);
     const institutionCount=native.prepare("SELECT COALESCE(SUM(request_units),0) n FROM course_ai_jobs WHERE date(created_at)=date('now')").get() as {n:number};
-    if (institutionCount.n + units > institutionLimit) throw new Error("The institution's daily AI authoring allowance has been reached. Continue manually or contact the administrator.");
+    if (units > 0 && institutionLimit !== null && institutionCount.n + units > institutionLimit) throw new Error("The institution's daily AI authoring allowance has been reached. Continue manually or contact the administrator.");
     const active = native.prepare("SELECT COUNT(*) n FROM course_ai_jobs WHERE owner_email=? AND status IN ('queued','running')").get(owner) as { n: number };
     if (active.n >= 2) throw new Error("Two AI requests are already in progress. Wait for a result before starting another.");
     const id = crypto.randomUUID();

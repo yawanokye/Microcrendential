@@ -67,7 +67,7 @@ export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }:
     } catch (e) {
       setInput(content);
       setMessages(messages);
-      setError(e instanceof Error ? e.message : "The request could not be saved.");
+      setError(friendlyAgentError(e instanceof Error ? e.message : "The request could not be saved."));
     } finally { setSubmitting(false); }
   };
 
@@ -88,13 +88,13 @@ export function AiCourseAgent({ currentDraft, provider, available, onUseBrief }:
       const data = await response.json() as { job?: { id: string }; error?: string };
       if (!response.ok || !data.job) throw new Error(data.error || "The request could not be retried.");
       setPendingId(data.job.id);
-    } catch (e) { setError(e instanceof Error ? e.message : "The request could not be retried."); }
+    } catch (e) { setError(friendlyAgentError(e instanceof Error ? e.message : "The request could not be retried.")); }
     finally { setSubmitting(false); }
   };
 
   return <section className="course-agent" aria-labelledby="course-agent-title">
     <header><span className="course-agent-icon"><Sparkles aria-hidden="true" /></span><div><p className="eyebrow">OPTIONAL DESIGN ASSISTANT</p><h3 id="course-agent-title">AI Course Design Agent</h3><p>Tell the agent what you want to teach. It can ask questions, suggest a structure and prepare a brief for your review. To start a separate course, choose New course above first.</p></div></header>
-    <p className="course-agent-notice">Your messages and a summary of the open course are sent to the selected AI provider. The summary includes the course title, description, audience, outcomes, section names and content counts. Avoid including learner personal information. Requests are saved to your facilitator account.</p>
+    <p className="course-agent-notice">Your messages and a summary of the open course are sent to the configured AI service. The summary includes the course title, description, audience, outcomes, section names and content counts. Avoid including learner personal information. Requests are saved to your facilitator account.</p>
     {available === false && <p className="course-agent-notice" role="status">An AI provider needs to be configured before the agent can respond. Manual course design is still available.</p>}
     <div className="course-agent-conversation" aria-live="polite" aria-relevant="additions text">
       {messages.length === 0 && <div className="course-agent-message assistant"><b>Course Design Agent</b><p>What course would you like to create or improve? Include the learners, purpose and any requirements you already know.</p></div>}

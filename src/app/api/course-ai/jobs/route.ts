@@ -30,9 +30,15 @@ export async function POST(request:Request) {
 export async function PATCH(request:Request) {
   const origin=rejectCrossSiteMutation(request);if(origin)return origin;
   const account=await requireActiveProfile(["admin"]);if(account.error||!account.profile)return account.error;
-  const body=await request.json() as {dailyLimit?:number;institutionDailyLimit?:number};const limit=Number(body.dailyLimit),institutionLimit=body.institutionDailyLimit===undefined?aiInstitutionDailyLimit():Number(body.institutionDailyLimit);
-  if(!Number.isInteger(limit)||limit<1||limit>500)return Response.json({error:"Set a daily limit between 1 and 500."},{status:400});
-  if(!Number.isInteger(institutionLimit)||institutionLimit<1||institutionLimit>10000)return Response.json({error:"Set the institution-wide limit between 1 and 10,000."},{status:400});
-  getRawDb().transaction(db=>{for(const [key,value] of [["course_ai_daily_limit",limit],["course_ai_institution_daily_limit",institutionLimit]] as const)db.prepare("INSERT INTO platform_settings(setting_key,setting_value,updated_by_email) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_by_email=excluded.updated_by_email,updated_at=CURRENT_TIMESTAMP").run(key,String(value),account.profile!.email);});
+  const body=await request.json() as {dailyLimit?:unknown;institutionDailyLimit?:unknown}|null;
+  if(!body || typeof body!=="object" || Array.isArray(body) || (body.dailyLimit===undefined && body.institutionDailyLimit===undefined))return Response.json({error:"Provide an AI limit to update."},{status:400});
+  const valid=(value:unknown,max:number) => value===null || typeof value==="number" && Number.isSafeInteger(value) && value>=1 && value<=max;
+  if(body.dailyLimit!==undefined&&!valid(body.dailyLimit,1_000_000))return Response.json({error:"Set a facilitator limit between 1 and 1,000,000, or choose no limit."},{status:400});
+  if(body.institutionDailyLimit!==undefined&&!valid(body.institutionDailyLimit,10_000_000))return Response.json({error:"Set an institution-wide limit between 1 and 10,000,000, or choose no limit."},{status:400});
+  const changes: [string,number|null][]=[];
+  if(body.dailyLimit!==undefined)changes.push(["course_ai_daily_limit",body.dailyLimit as number|null]);
+  if(body.institutionDailyLimit!==undefined)changes.push(["course_ai_institution_daily_limit",body.institutionDailyLimit as number|null]);
+  getRawDb().transaction(db=>{for(const [key,value] of changes)db.prepare("INSERT INTO platform_settings(setting_key,setting_value,updated_by_email) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_by_email=excluded.updated_by_email,updated_at=CURRENT_TIMESTAMP").run(key,value===null?"unlimited":String(value),account.profile!.email);});
+  const limit=aiDailyLimit(),institutionLimit=aiInstitutionDailyLimit();
   await recordAudit(account.profile.email,"course.ai_limit_changed",{dailyLimit:limit,institutionDailyLimit:institutionLimit});return Response.json({dailyLimit:limit,institutionDailyLimit:institutionLimit});
 }

@@ -4,9 +4,23 @@ import {mkdtempSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {getRawDb} from '../src/db/raw';
-import {queueCourseAi,processCourseAiJob,processQueuedCourseAiJobs,aiDailyLimit,recoverStaleAiJobs} from '../src/lib/course-ai-jobs';
+import {queueCourseAi,processCourseAiJob,processQueuedCourseAiJobs,aiDailyLimit,aiInstitutionDailyLimit,ensureAiTables,recoverStaleAiJobs} from '../src/lib/course-ai-jobs';
 process.env.DATA_DIR=mkdtempSync(join(tmpdir(),'ucc-ai-jobs-'));process.env.SQLITE_PATH=join(process.env.DATA_DIR,'test.sqlite');
 const source={mode:'idea' as const,stage:'outline' as const,provider:'openai' as const,sourceText:'A practical evidence-based course for procurement officers.',sectionCount:2};
+test('AI authoring has no daily cap by default, even after the former defaults are exceeded',async()=>{
+  const oldPersonal=process.env.COURSE_AI_DAILY_LIMIT,oldInstitution=process.env.COURSE_AI_INSTITUTION_DAILY_LIMIT;
+  process.env.COURSE_AI_DAILY_LIMIT='1';process.env.COURSE_AI_INSTITUTION_DAILY_LIMIT='1';
+  try {
+    ensureAiTables();const db=getRawDb();assert.equal(aiDailyLimit(),null);assert.equal(aiInstitutionDailyLimit(),null);
+    await db.prepare("INSERT INTO course_ai_jobs(id,owner_email,input_json,status,request_units) VALUES('past-usage','unlimited@example.test','{}','completed',10001)").run();
+    const id=queueCourseAi('unlimited@example.test',source);assert.ok(id);
+    assert.ok(queueCourseAi('unlimited@example.test',source));
+    assert.throws(()=>queueCourseAi('unlimited@example.test',source),/already in progress/i);
+  } finally {
+    if(oldPersonal===undefined)delete process.env.COURSE_AI_DAILY_LIMIT;else process.env.COURSE_AI_DAILY_LIMIT=oldPersonal;
+    if(oldInstitution===undefined)delete process.env.COURSE_AI_INSTITUTION_DAILY_LIMIT;else process.env.COURSE_AI_INSTITUTION_DAILY_LIMIT=oldInstitution;
+  }
+});
 test('Saved AI request executes once despite overlapping recovery calls and persists its proposal',async()=>{
   const originalFetch=globalThis.fetch,oldKey=process.env.OPENAI_API_KEY;process.env.OPENAI_API_KEY='isolated-test-key';let calls=0;
   globalThis.fetch=async()=>{calls++;return new Response(JSON.stringify({output_text:JSON.stringify({title:'Procurement evidence',description:'Use evidence to decide',outcomes:[{statement:'Evaluate the evidence.',skill:'Appraisal',assessmentMethod:'Case'},{statement:'Apply relevant rules.',skill:'Application',assessmentMethod:'Quiz'}],sections:[{title:'First',description:'First section'},{title:'Second',description:'Second section'}],assessmentQuestions:[]}),usage:{input_tokens:25,output_tokens:50}}),{headers:{'content-type':'application/json'}});};

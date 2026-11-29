@@ -81,6 +81,6 @@ export async function POST(request: Request) {
     const message = error instanceof Error ? error.message : "The AI course proposal could not be generated.";
     const timeout = /timeout|aborted/i.test(message);
     const timeoutSeconds = courseAiStatus().timeoutSeconds;
-    return Response.json({ error: timeout ? `The AI provider did not finish within ${timeoutSeconds} seconds. Your draft was not changed. Retry with fewer sections, choose another provider, or continue with manual design.` : message }, { status: /limit|already in progress/i.test(message) ? 429 : timeout ? 504 : 502 });
+    return Response.json({ error: timeout ? `The AI service did not finish within ${timeoutSeconds} seconds. Your draft was not changed. Retry with fewer sections or continue with manual design.` : message }, { status: /limit|allowance|already in progress/i.test(message) ? 429 : timeout ? 504 : 502 });
   }
 }

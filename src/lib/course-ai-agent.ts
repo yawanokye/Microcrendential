@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publicCourseAiError } from "./course-ai-display";
 
 // The agent never receives enrolment records, fees, certificate settings or lesson bodies.
 export function summarizeCourseForAgent(draft: Record<string, unknown>) {
@@ -61,7 +62,7 @@ export function friendlyAgentError(error?: string | null) {
     const details: unknown = JSON.parse(error);
     if (Array.isArray(details) && details.some(item => item && typeof item === "object" && "code" in item && "path" in item)) return AGENT_RESPONSE_ERROR;
   } catch { /* Ordinary provider errors are already human-readable. */ }
-  return error;
+  return publicCourseAiError(error, AGENT_RESPONSE_ERROR);
 }
 
 // Both providers use this schema. Empty values represent information still to ask for.

@@ -42,7 +42,11 @@ try {
   result=await api('owner','/api/course-ai/agent',{...request,summary:{...summary,learnerEmail:'private@example.test'}});assert.equal(result.response.status,400);
   checks.push('Agent requests enforce facilitator access, origin checks and the summary privacy boundary');
   const before=(await api('owner','/api/courses?code=E2E-NATIVE')).data;
-  result=await api('admin','/api/course-ai/jobs',{dailyLimit:3},'PATCH');assert.equal(result.response.status,200);
+  result=await api('owner','/api/course-ai/jobs');assert.equal(result.data.dailyLimit,null);assert.equal(result.data.institutionDailyLimit,null);
+  result=await api('owner','/api/course-ai/jobs',{dailyLimit:null},'PATCH');assert.equal(result.response.status,403);
+  result=await api('admin','/api/course-ai/jobs',{dailyLimit:0},'PATCH');assert.equal(result.response.status,400);
+  result=await api('admin','/api/course-ai/jobs',{institutionDailyLimit:100},'PATCH');assert.equal(result.response.status,200);assert.equal(result.data.dailyLimit,null);
+  result=await api('admin','/api/course-ai/jobs',{dailyLimit:3},'PATCH');assert.equal(result.response.status,200);assert.equal(result.data.institutionDailyLimit,100);
   result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,202,JSON.stringify(result.data));const id=result.data.job.id;
   let job;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');job=list.data.jobs.find(item=>item.id===id);if(job?.status==='completed'||job?.status==='failed')break;await new Promise(r=>setTimeout(r,100));}
   assert.equal(job?.status,'completed',job?.error);assert.equal(job.proposal.reply.awardType,'CPD');assert.equal(job.proposal.reply.recommendations.length,12);assert.equal(job.agentMessages[0].content,request.messages[0].content);
@@ -64,6 +68,9 @@ try {
   assert.equal(retryJob?.status,'completed',retryJob?.error);assert.equal(retryJob.proposal.reply.recommendations.length,12);
   checks.push('A malformed provider response shows a helpful error and its saved request can be retried');
   result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,429);
+  result=await api('admin','/api/course-ai/jobs',{dailyLimit:null,institutionDailyLimit:null},'PATCH');assert.equal(result.response.status,200);assert.equal(result.data.dailyLimit,null);assert.equal(result.data.institutionDailyLimit,null);
+  result=await api('owner','/api/course-ai/agent',request);assert.equal(result.response.status,202,JSON.stringify(result.data));
+  checks.push('Only administrators can set or remove daily limits, and removing them permits new requests');
   assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
   checks.push('Saved agent requests are owner-only, share AI usage limits and never modify the course');
   console.log(JSON.stringify({passed:checks.length,checks,liveAi:'No. The provider was simulated.'}));
