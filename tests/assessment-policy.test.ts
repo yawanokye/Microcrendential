@@ -46,3 +46,9 @@ test("publication requires a rubric for AI-marked evidence", () => {
   assert.equal(invalid.valid, false);
   assert.match(invalid.issues.join(" "), /rubric/i);
 });
+
+test("an approved multiple-choice answer must match an offered option", () => {
+  const invalid=validateAssessmentForPublication({questions:[{...questions[0],correctAnswer:'C'}]});
+  assert.equal(invalid.valid,false);
+  assert.match(invalid.issues.join(' '),/matches one of its options/i);
+});

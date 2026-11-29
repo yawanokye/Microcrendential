@@ -158,6 +158,7 @@ export function validateAssessmentForPublication(config: AssessmentConfigRecord,
     const label = `Question ${index + 1}`;
     if (!q.id || !q.prompt?.trim()) issues.push(`${label} needs an ID and prompt.`);
     if (!q.outcomeIds?.length) issues.push(`${label} must map to a learning outcome.`);
+    if (["multiple choice", "video question"].includes(normalizedType(q.type)) && q.options?.length && !q.options.includes(q.correctAnswer ?? "")) issues.push(`${label} must have a correct answer that matches one of its options.`);
     if (questionNeedsAi(q)) {
       if (!q.scheme?.trim() || q.scheme.trim().length < 20) issues.push(`${label} requires a marking rubric for AI grading.`);
     } else if (["matching", "drag and drop", "picture matching"].includes(normalizedType(q.type))) {

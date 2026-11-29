@@ -1,6 +1,6 @@
 import { normalizeTeachingFocus, type TeachingFocus } from "@/lib/course-development";
 import { after } from "next/server";
-import { queueCourseAi, processCourseAiJob, recoverStaleAiJobs } from "@/lib/course-ai-jobs";
+import { queueCourseAi, processCourseAiJob, recoverStaleAiJobs, ensureAiTables } from "@/lib/course-ai-jobs";
 import { requireActiveProfile } from "@/lib/accounts";
 import { courseAiStatus, type CourseAiMode, type CourseAiProvider } from "@/lib/course-ai";
 import { extractCourseSource, transcriptSpans, type SourceSpan } from "@/lib/course-source";
@@ -9,6 +9,9 @@ import { validatePublicHttpUrl } from "@/lib/public-url";
 import { putStoredFile } from "@/lib/render-storage";
 import { rejectCrossSiteMutation } from "@/lib/request-security";
 import { recordAudit } from "@/lib/audit";
+import { getRawDb } from "@/db/raw";
+import type { GenerateInput } from "@/lib/course-ai";
+import { normalizeLibraryResource, type LibraryResource } from "@/lib/open-library-policy";
 
 const manualExtensions = new Set(["pdf", "ppt", "pptx", "docx", "txt", "md", "html", "htm", "rtf"]);
 const mediaExtensions = new Set(["mp3", "wav", "m4a", "aac", "ogg", "mp4", "webm", "mov", "mpeg", "mpg"]);
@@ -39,7 +42,15 @@ export async function POST(request: Request) {
     const file = form.get("file");
 
     if (mode === "manual") {
-      if (!(file instanceof File)) return Response.json({ error: "Choose a PDF, PowerPoint, DOCX, TXT, Markdown, HTML or RTF manual." }, { status: 400 });
+      const sourceJobId = field(form,"sourceJobId",100);
+      if (!(file instanceof File) && sourceJobId) {
+        ensureAiTables();
+      const row=await getRawDb().prepare("SELECT input_json FROM course_ai_jobs WHERE id=? AND owner_email=?").bind(sourceJobId,account.profile.email).first<{input_json:string}>();
+        const prior=row ? JSON.parse(row.input_json) as GenerateInput : null;
+        if (!prior || prior.mode!=="agent" || !prior.sourceFile || !prior.sourceText) return Response.json({error:"The saved agent document could not be found."},{status:404});
+        sourceText=prior.sourceText;sourceTotalCharacters=prior.sourceTotalCharacters || sourceText.length;sourceSpans=prior.sourceSpans || [];sourceNote=prior.sourceNote || "";sourceFile=prior.sourceFile;
+      } else if (!(file instanceof File)) return Response.json({ error: "Choose a PDF, PowerPoint, DOCX, TXT, Markdown, HTML or RTF manual." }, { status: 400 });
+      else {
       if (file.size > 25 * 1024 * 1024) return Response.json({ error: "Learning manuals must be 25 MB or smaller." }, { status: 413 });
       const extension = file.name.toLowerCase().split(".").pop() || "";
       if (!manualExtensions.has(extension)) return Response.json({ error: "Use PDF, PPT/PPTX, DOCX, TXT, Markdown, HTML or RTF." }, { status: 415 });
@@ -49,6 +60,7 @@ export async function POST(request: Request) {
       sourceTotalCharacters = extracted.text.length; sourceText = extracted.text.slice(0, 600_000); sourceSpans = extracted.spans; sourceNote = extracted.note || "";
       const stored = new File([body], file.name, { type: mimeType }); const key = await putStoredFile("course-materials", stored, { contentType: mimeType, originalName: file.name, ownerEmail: account.profile.email, evidenceKind: "course-material" });
       sourceFile = { key, name: file.name, mimeType };
+      }
     } else if (mode === "media") {
       const youtubeUrl = field(form, "youtubeUrl", 3000);
       if (file instanceof File) {
@@ -69,11 +81,20 @@ export async function POST(request: Request) {
       return Response.json({ error: mode === "improve" ? "The current draft is too small to improve." : "Describe the course idea in at least 30 characters." }, { status: 400 });
     }
 
+    let readingSource:LibraryResource|undefined;
+    const readingSourceJson=field(form,"readingSource",16_000);
+    if (readingSourceJson) {
+      if (mode!=="lesson" || field(form,"sourceReuseConfirmed",10)!=="true") return Response.json({error:"Review the source and its reuse terms before creating a source-based reading."},{status:400});
+      try { readingSource=normalizeLibraryResource(JSON.parse(readingSourceJson)); }
+      catch { return Response.json({error:"The selected source details are invalid."},{status:400}); }
+      sourceSpans=[{label:readingSource.title,start:0,end:sourceText.length}];
+      sourceNote="Source text was supplied for this draft. Review the original, licence and generated claims; an excerpt match does not verify every claim.";
+    }
     if (mode === "media") { const transcript = field(form, "transcript", 600_000); if (transcript) { sourceText = transcript; sourceTotalCharacters = transcript.length; sourceSpans = transcriptSpans(transcript); sourceNote = "Timestamp references come only from the supplied reviewed transcript. Media claims still require facilitator verification."; } }
     let brief: { audience: string; level: string; durationHours: number; goals: string; deliveryMode: string; awardType: string; teachingFocus?: TeachingFocus; learnerResources?: string; evidenceGoal?: string } | undefined;
     try { const b = JSON.parse(field(form,"brief",16000) || "{}"); brief = { audience:String(b.audience||"").slice(0,2000),level:String(b.level||"applied").slice(0,80),durationHours:Math.min(500,Math.max(1,Number(b.durationHours)||24)),goals:String(b.goals||"").slice(0,3000),deliveryMode:String(b.deliveryMode||"asynchronous").slice(0,80),awardType:String(b.awardType||"").slice(0,120),teachingFocus:normalizeTeachingFocus(b.teachingFocus),learnerResources:String(b.learnerResources||"").slice(0,1500),evidenceGoal:String(b.evidenceGoal||"").slice(0,2000) }; } catch { return Response.json({error:"The course brief is invalid."},{status:400}); }
     await recoverStaleAiJobs();
-    const id = queueCourseAi(account.profile.email,{ mode,provider,sourceText,sourceTotalCharacters,sourceSpans,sourceNote,sectionCount,preferredTitle,preferredDiscipline,sourceFile,media,targetMaterialId:field(form,"targetMaterialId",80),targetCourseCode:field(form,"targetCourseCode",80),stage:field(form,"stage",20)==="outline"?"outline":"lessons",brief,action:field(form,"action",1000),approvedOutline:field(form,"approvedOutline",24000) });
+    const id = queueCourseAi(account.profile.email,{ mode,provider,sourceText,sourceTotalCharacters,sourceSpans,sourceNote,sectionCount,preferredTitle,preferredDiscipline,sourceFile,readingSource,media,targetMaterialId:field(form,"targetMaterialId",80),targetCourseCode:field(form,"targetCourseCode",80),stage:field(form,"stage",20)==="outline"?"outline":"lessons",brief,action:field(form,"action",1000),approvedOutline:field(form,"approvedOutline",24000) });
     after(()=>processCourseAiJob(id));
     await recordAudit(account.profile.email,"course.ai_request_queued",{id,mode,sectionCount});
     return Response.json({job:{id,status:"queued"}},{status:202});
