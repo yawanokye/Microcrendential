@@ -49,7 +49,7 @@ try {
   let titles=dialog.getByLabel('Section title');assert.equal(await titles.nth(0).inputValue(),'Evaluate evidence');await dialog.getByRole('button',{name:'Move Evaluate evidence down'}).click();titles=dialog.getByLabel('Section title');assert.equal(await titles.nth(0).inputValue(),'Apply criteria');await dialog.getByRole('button',{name:'Keep current draft'}).click();
   await taskbar.getByRole('button',{name:'Next: Review the outline'}).click();await page.getByRole('dialog').getByRole('heading',{name:'Approve the course outline'}).waitFor();await page.getByRole('dialog').getByRole('button',{name:'Keep current draft'}).click();
   const existingTitle=await page.locator('.studio-command-bar h2').innerText();await saved.filter({hasText:'lessons'}).getByRole('button',{name:'Review saved proposal'}).click();dialog=page.getByRole('dialog');
-  await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
+  await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
   checks.push('Facilitators can reorder an outline, preserve an existing course and undo approved draft changes');
   const aiHome=page.locator('.studio-ai-home');await aiHome.getByRole('heading',{name:'Saved AI proposals'}).waitFor();
   const generated=aiHome.locator('article').filter({hasText:'Lessons and activities ready to review'});
@@ -59,6 +59,7 @@ try {
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   await dialog.getByRole('button',{name:'Apply selected changes'}).click();
+  await dialog.waitFor({state:'hidden'});
   assert.equal(await page.locator('.studio-command-bar h2').innerText(),'Procurement evidence and responsible decisions');
   const applied=page.locator('.studio-ai-applied');assert.match(await applied.innerText(),/not saved yet/i);
   await applied.getByRole('button',{name:'Review lessons'}).click();await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
@@ -69,7 +70,7 @@ try {
   await taskbar.getByRole('button',{name:'Next: Save draft'}).click();await taskbar.getByRole('button',{name:'Next: Review course for approval'}).waitFor();
   await page.waitForFunction(()=>JSON.parse(sessionStorage.getItem('ucc-ai-journey:owner@example.test')||'{}').phase==='saved');
   page.once('dialog',dialog=>void dialog.accept());await page.reload();
-  const savedCourse=page.locator('.course-portfolio article').filter({hasText:'Procurement evidence and responsible decisions'});await savedCourse.waitFor();await taskbar.getByRole('button',{name:'Next: Open the saved course'}).click();
+  const savedCourse=page.locator('.course-portfolio article').filter({hasText:'Procurement evidence and responsible decisions'});await savedCourse.waitFor();await taskbar.getByRole('button',{name:'Next: Open the saved course'}).click();await page.locator('.studio-command-bar h2').filter({hasText:'Procurement evidence and responsible decisions'}).waitFor();
   assert.equal(await page.locator('.studio-command-bar h2').innerText(),'Procurement evidence and responsible decisions');
   await page.getByLabel('Jump to any stage').selectOption('content');await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
   assert.ok(await page.locator('.section-content-workspace-list').getByText('Evaluate evidence',{exact:false}).count()>0);
