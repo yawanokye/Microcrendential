@@ -33,3 +33,13 @@ test("An unconfigured live diagnostic makes no provider request and never report
   try { assert.equal((await runLiveAiVerification()).status, "not_configured"); }
   finally { variables.forEach((v, i) => { if (saved[i] === undefined) delete process.env[v]; else process.env[v] = saved[i]; }); globalThis.fetch = original; }
 });
+
+test("source-based lesson proposals retain a safe attribution and link", () => {
+  const source = {id:'test',title:'Open learning & evidence',authors:['Example Author'],year:2024,type:'book',subject:'',url:'https://example.org/read',doi:'',source:'Open collection',license:'CC BY',abstract:''};
+  const input={...verificationInput('openai'),mode:'lesson' as const,sectionCount:1,readingSource:source,sourceText:'Evidence should be checked before decisions.'};
+  const result=normalizePlan({provider:'openai',model:'test',usage:{inputTokens:0,outputTokens:0},plan:{title:'Evidence',outcomes:[{statement:'Evaluate evidence for informed decisions.',skill:'Evaluation',assessmentMethod:'Case'}],sections:[{title:'Evidence',description:'Assess reliable sources.',lessonHtml:'<p>Check the evidence before deciding.</p>',activityTitle:'Practice',activityInstructions:'Review evidence.',videoSearchQuery:'evidence',openResourceQuery:'evidence'}],assessmentQuestions:[]}} as unknown as Parameters<typeof normalizePlan>[0],input);
+  assert.equal(result.readingSource?.url,source.url);
+  assert.match(result.draft.materials[0].readableHtml||'',/Source and attribution/);
+  assert.match(result.draft.materials[0].readableHtml||'',/https:\/\/example\.org\/read/);
+  assert.match(result.draft.materials[0].readableHtml||'',/Open learning &amp; evidence/);
+});

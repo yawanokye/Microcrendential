@@ -18,7 +18,9 @@ globalThis.fetch=async (url,options)=>{
     writeFileSync(process.env.AGENT_TEST_CAPTURE,String(options.body));
     const invalid=String(options.body).includes('invalid-format-request')&&!failedOnce;
     if(invalid)failedOnce=true;
-    return Response.json({output_text:JSON.stringify({reply:'What skills should the participants demonstrate?',title:'Ghana procurement practice',idea:'Practical procurement for officers in Ghana.',audience:'Procurement officers',goals:'Evaluate evidence',level:'applied',durationHours:invalid?'twenty-four':24,deliveryMode:'asynchronous',awardType:'CPD',sectionCount:4,recommendations:Array.from({length:12},(_,index)=>\`Suggestion \${index+1}\`)}),usage:{input_tokens:20,output_tokens:30}});
+    const request=JSON.parse(String(options.body));
+    const output=request.input.includes('SOURCE-BASED READING')?{title:'Evidence decisions',outcomes:[{statement:'Evaluate evidence for procurement decisions.',skill:'Appraisal',assessmentMethod:'Case'}],sections:[{title:'Evidence',description:'Evaluate the source of evidence.',lessonHtml:'<p>Review the reliability of evidence before deciding.</p>',activityTitle:'Practice',activityInstructions:'Review evidence.',videoSearchQuery:'evidence',openResourceQuery:'evidence',outcomeIndexes:[0],alignmentReason:'Evidence review supports the outcome.',sourceExcerpt:'Document evidence supports transparent decisions.'}],assessmentQuestions:[]}:{reply:'What skills should the participants demonstrate?',title:'Ghana procurement practice',idea:'Practical procurement for officers in Ghana.',audience:'Procurement officers',goals:'Evaluate evidence',level:'applied',durationHours:invalid?'twenty-four':24,deliveryMode:'asynchronous',awardType:'CPD',sectionCount:4,recommendations:Array.from({length:12},(_,index)=>\`Suggestion \${index+1}\`)};
+    return Response.json({output_text:JSON.stringify(output),usage:{input_tokens:20,output_tokens:30}});
   }
   return original(url,options);
 };`);
@@ -76,7 +78,23 @@ try {
   const approved=proposals.data.jobs.find(item=>item.id==='simulated-outline').proposal.draft;
   result=await api('owner','/api/course-ai/jobs',{id:'simulated-outline',action:'develop',approvedOutline:JSON.stringify({title:approved.title,description:approved.description,discipline:approved.discipline,design:approved.design})});assert.equal(result.response.status,202,JSON.stringify(result.data));
   const developedId=result.data.job.id;const tracked=await api('owner','/api/course-ai/jobs?view=course-proposals');assert.equal(tracked.data.jobs.find(item=>item.id===developedId)?.outlineApproved,true);
+  for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');if(['completed','failed'].includes(list.data.jobs.find(item=>item.id===developedId)?.status))break;await new Promise(r=>setTimeout(r,100));}
   checks.push('Only administrators can set or remove daily limits, and removing them permits new requests');
+  const form=new FormData();form.append('payload',JSON.stringify(request));form.append('file',new File(['Document evidence supports transparent decisions. '.repeat(30)],'course-notes.txt',{type:'text/plain'}));
+  let response=await fetch(origin+'/api/course-ai/agent',{method:'POST',headers:{cookie:`ucc_render_session=${cookie('owner')}`,origin},body:form});let payload=await response.json();assert.equal(response.status,202,JSON.stringify(payload));const sourceJob=payload.job.id;
+  let uploaded;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs?view=agent');uploaded=list.data.jobs.find(item=>item.id===sourceJob);if(['completed','failed'].includes(uploaded?.status))break;await new Promise(r=>setTimeout(r,100));}
+  assert.equal(uploaded?.status,'completed',uploaded?.error);assert.equal(uploaded.agentSourceName,'course-notes.txt');assert.match(JSON.parse(readFileSync(capture,'utf8')).input,/Document evidence supports transparent decisions/);
+  const reuse=new FormData();reuse.append('mode','manual');reuse.append('stage','outline');reuse.append('sectionCount','2');reuse.append('sourceJobId',sourceJob);
+  response=await fetch(origin+'/api/course-ai/design',{method:'POST',headers:{cookie:`ucc_render_session=${cookie('outsider')}`,origin},body:reuse});assert.equal(response.status,404);
+  response=await fetch(origin+'/api/course-ai/design',{method:'POST',headers:{cookie:`ucc_render_session=${cookie('owner')}`,origin},body:reuse});payload=await response.json();assert.equal(response.status,202,JSON.stringify(payload));
+  const reuseId=payload.job.id;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');if(['completed','failed'].includes(list.data.jobs.find(item=>item.id===reuseId)?.status))break;await new Promise(r=>setTimeout(r,100));}
+  checks.push('An uploaded agent document is analysed and can be reused only by its owner for an outline');
+  const reading=new FormData();reading.append('mode','lesson');reading.append('sectionCount','1');reading.append('sourceText','Document evidence supports transparent decisions. '.repeat(5));reading.append('readingSource',JSON.stringify({title:'Open evidence text',url:'https://example.org/open',source:'Open collection',authors:['Author'],license:'CC BY',type:'book'}));
+  response=await fetch(origin+'/api/course-ai/design',{method:'POST',headers:{cookie:`ucc_render_session=${cookie('owner')}`,origin},body:reading});assert.equal(response.status,400);
+  reading.append('sourceReuseConfirmed','true');response=await fetch(origin+'/api/course-ai/design',{method:'POST',headers:{cookie:`ucc_render_session=${cookie('owner')}`,origin},body:reading});payload=await response.json();assert.equal(response.status,202,JSON.stringify(payload));
+  let readingJob;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');readingJob=list.data.jobs.find(item=>item.id===payload.job.id);if(['completed','failed'].includes(readingJob?.status))break;await new Promise(r=>setTimeout(r,100));}
+  assert.equal(readingJob?.status,'completed',readingJob?.error);assert.equal(readingJob.proposal.readingSource.url,'https://example.org/open');assert.match(readingJob.proposal.draft.materials[0].readableHtml,/Source and attribution/);
+  checks.push('Source-based readings require a reuse review and retain attribution in the saved proposal');
   assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
   checks.push('Saved agent requests are owner-only, share AI usage limits and never modify the course');
   console.log(JSON.stringify({passed:checks.length,checks,liveAi:'No. The provider was simulated.'}));
