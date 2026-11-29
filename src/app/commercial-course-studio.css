@@ -1217,6 +1217,7 @@
 .studio-ai-home-actions,.studio-ai-applied-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:15px; }
 .studio-ai-home-actions button,.studio-ai-applied-actions button,.studio-ai-saved button,.studio-ai-recovery button { min-height:44px; padding:9px 14px; border:1px solid #9bbdb8; border-radius:9px; background:#fff; color:#164c46; font-size:14px; font-weight:700; cursor:pointer; }
 .studio-ai-home-actions .dialog-primary { background:#176857; border-color:#176857; color:#fff; }
+.studio-ai-steps { display:grid; gap:4px; margin:16px 0 0; padding-left:22px; font-size:14px; line-height:1.5; }
 .studio-ai-home button:disabled,.studio-ai-applied button:disabled { opacity:.6; cursor:not-allowed; }
 .studio-ai-saved { margin-top:20px; padding-top:15px; border-top:1px solid #c9dfdb; }
 .studio-ai-saved h4 { margin:0; color:#173e4d; font-size:17px; }
