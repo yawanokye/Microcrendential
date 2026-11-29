@@ -2482,6 +2482,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     toast.success("Learning content and activity updated", { description: materialActivityEnabled ? "The learner activity now has a saved grading, feedback and section-completion rule." : "Preview the block again before submitting the course." });
   };
   const saveCourse = async (submissionMode: "draft" | "review", override?: {snapshot:StudioAiSnapshot;journey:AiJourney}) => {
+    if (saving || aiBackupBusy) { toast.info("Please wait for the current action to finish before saving."); return false; }
     const current = override?.snapshot ?? studioSnapshot();
     if (!current.title.trim() || !current.code.trim() || !current.discipline) { toast.error("Course title, code and discipline are required"); return false; }
     if (submissionMode === "review" && completedStudioSteps !== studioSteps.length) { toast.error("Complete all six studio stages before submitting for institutional approval."); return false; }

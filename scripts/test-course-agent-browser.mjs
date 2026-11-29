@@ -155,13 +155,14 @@ try {
   const recoveryKey=await page.evaluate(async code=>{const r=await fetch('/api/delivery?area=recovery');const d=await r.json();return d.items.find(row=>{try{const v=JSON.parse(row.payload_json);return row.draft_key.startsWith('before-ai-start:')&&v.courseCode===code&&v.draftId===null&&v.aiJourney?.phase==='applied';}catch{return false;}}).draft_key;},existingCode);
   await showCreate();const newCopy=page.locator('.studio-ai-recovery');await newCopy.locator('summary').click();
   await newCopy.locator(`[data-recovery-key="${recoveryKey}"]`).getByRole('button',{name:'Restore copy'}).click();
+  await page.locator('.studio-command-bar .draft-state').getByText('new',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Save draft',exact:true}).first().click();await codeConflict.waitFor();
   await codeConflict.getByLabel('New course code').fill('UCC-E2E-NEW-COPY');await codeConflict.getByRole('button',{name:'Save with new code'}).click();
   await codeConflict.waitFor({state:'hidden'});await showEditor();assert.equal(await page.getByLabel('Unique course code').inputValue(),'UCC-E2E-NEW-COPY');
   checks.push('Duplicate codes show clear recovery options and a new code saves without replacing the existing course');
   await showCreate();const recover=page.locator('.studio-ai-recovery');if(!await recover.evaluate(element=>element.open))await recover.locator('summary').click();
   const previousCopy=recover.locator('.studio-ai-copy').filter({hasText:existingTitle});await previousCopy.getByRole('button',{name:'Restore copy'}).first().click();
-  await page.getByText('Working copy restored. Save the draft when ready.').waitFor();assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);
+  await page.waitForFunction(title=>document.querySelector('.studio-command-bar h2')?.textContent === title,existingTitle);assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);
   checks.push('The progress bar restores unsaved AI work after refresh, saves it, and opens the saved course for review');
   await showEditor();await page.setViewportSize({width:390,height:844});await checkFeeNotice();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));assert.deepEqual(errors,[]);checks.push('Fee information is readable and agent controls fit without horizontal overflow on a phone');
   const adminContext=await browser.newContext({viewport:{width:1280,height:900}});await adminContext.addCookies([{name:'ucc_render_session',value:cookie('admin'),url:origin}]);const adminPage=await adminContext.newPage();adminPage.on('pageerror',error=>errors.push(error.message));
