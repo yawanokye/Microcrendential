@@ -126,6 +126,10 @@ try {
   await bookCard.getByRole('button',{name:'Create a source-based reading'}).click();
   const readingDialog=page.getByRole('dialog').filter({hasText:'Review lesson changes'});await readingDialog.waitFor();
   assert.equal(readingRequest.confirmed,'true');await readingDialog.getByText('Open evidence textbook',{exact:false}).first().waitFor();
+  await page.setViewportSize({width:390,height:640});
+  const reviewBody=readingDialog.locator('.ai-proposal-body');await reviewBody.evaluate(element=>{element.scrollTop=element.scrollHeight;});
+  const applyBounds=await readingDialog.getByRole('button',{name:'Apply selected changes'}).boundingBox();assert.ok(applyBounds && applyBounds.y>=0 && applyBounds.y+applyBounds.height<=640,'Lesson review apply action stays on screen');
+  await page.setViewportSize({width:1280,height:900});
   assert.equal(await readingDialog.getByLabel('How to add this reading').inputValue(),'new');
   await readingDialog.getByRole('button',{name:'Apply selected changes'}).click();await readingDialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>Array.from(document.querySelectorAll('.section-content-workspace-list')).some(element=>element.textContent?.includes('source-based reading')));
