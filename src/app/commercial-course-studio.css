@@ -1268,6 +1268,31 @@
 .studio-ai-copy { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:8px; padding:10px; border-radius:9px; background:#fff; }
 .studio-ai-applied { background:#edf7ff; border-color:#b7d7ea; }
 .studio-ai-applied-actions button:first-child { background:#194d70; border-color:#194d70; color:#fff; }
+/* Show the current stage's outstanding work beside the editor. */
+.studio-stepper button.needs-attention .studio-step-copy > em { color:#a51e25; }
+.studio-current-stage.in-progress { border-color:#e8b8bb; background:#fff7f7; }
+.studio-current-stage.in-progress > em { color:#a51e25; }
+.studio-stage-issues { margin:14px 18px 0; padding:16px; border:1px solid #e5b0b4; border-radius:12px; background:#fff7f7; }
+.studio-stage-issues h3 { display:flex; align-items:center; gap:8px; margin:0; color:#9f2028; font-size:16px; }
+.studio-stage-issues h3 svg { width:19px; flex:none; }
+.studio-stage-issues > p { margin:6px 0 12px; color:#653d40; font-size:14px; }
+.studio-stage-issues > div { display:grid; gap:8px; }
+.studio-stage-issues article { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; border:1px solid #edcdd0; border-radius:9px; background:#fff; }
+.studio-stage-issues article b { color:#a51e25; font-size:14px; }
+.studio-stage-issues article p { margin:4px 0 0; color:#4f4243; font-size:13px; line-height:1.45; }
+.studio-stage-issues button,.studio-step-checks article.pending button { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:42px; padding:8px 12px; border:1px solid #ad2932; border-radius:7px; background:#fff; color:#9d1e27; font-weight:700; cursor:pointer; }
+.studio-stage-issues button svg { width:16px; }
+.studio-step-checks article.pending > svg,.studio-step-checks article.pending b { color:#a51e25; }
+.studio-step-checks article.pending button { justify-self:start; min-height:36px; margin-top:6px; font-size:12px; }
+.commercial-blueprint-form [aria-invalid="true"],.outcome-authoring [aria-invalid="true"] { border:2px solid #b4232d!important; background:#fffafa!important; }
+.commercial-blueprint-form [aria-invalid="true"]:focus-visible,.outcome-authoring [aria-invalid="true"]:focus-visible,.studio-stage-issues button:focus-visible { outline:3px solid #286dcc; outline-offset:2px; }
+.lesson-notes-help { margin:14px 0; padding:14px; border:1px solid #b8dcd1; border-radius:10px; background:#f1faf7; }
+.lesson-notes-help b { color:#165b4d; }
+.lesson-notes-help p { margin:6px 0 10px; line-height:1.5; }
+.lesson-notes-warning { padding:12px; border:1px solid #e4b3b5; border-radius:8px; color:#93232c; background:#fff6f6; }
+.lesson-review-dialog fieldset label { display:flex; align-items:flex-start; gap:8px; margin:8px 0; line-height:1.4; }
+.lesson-review-dialog fieldset input { flex:none; margin-top:3px; }
+@media(max-width:700px) { .studio-stage-issues { margin-left:10px; margin-right:10px; } .studio-stage-issues article { align-items:stretch; flex-direction:column; } }
 .ai-proposal-dialog { display:flex!important; flex-direction:column; max-height:92vh; max-height:92dvh; overflow:hidden!important; gap:12px; }
 .lesson-review-dialog { height:min(850px, calc(100vh - 24px)); height:min(850px, calc(100dvh - 24px)); max-height:calc(100vh - 24px)!important; max-height:calc(100dvh - 24px)!important; }
 .ai-proposal-dialog>.ai-proposal-body { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:3px 8px 16px 2px; }
