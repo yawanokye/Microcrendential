@@ -111,6 +111,12 @@
 .section-card > div { display:grid; grid-template-columns:minmax(180px,.75fr) minmax(0,1.25fr); gap:12px; padding:13px; }
 .section-content-builder { display:grid; gap:16px; }
 .section-content-workspace-list { display:grid; gap:13px; }
+.ai-suggested-resources { margin: 1.5rem 0; padding: 1rem; border: 1px solid #c9e3d9; border-radius: 12px; background: #f3faf7; }
+.ai-suggested-resources details { margin: .6rem 0; background: #fff; border: 1px solid #d6e5df; border-radius: 8px; padding: .7rem; }
+.ai-suggested-resources summary { cursor: pointer; font-weight: 700; }
+.ai-suggested-resources ul { display: grid; gap: .8rem; padding-left: 1.2rem; }
+.ai-suggested-resources li { overflow-wrap: anywhere; }
+.ai-suggested-resources li button { display: block; margin-top: .4rem; }
 .section-content-workspace { overflow:hidden; border:1px solid #d2e0e5; border-radius:16px; background:#fff; box-shadow:0 5px 18px rgba(11,54,71,.05); }
 .section-content-workspace > summary { display:grid; grid-template-columns:38px minmax(0,1fr) 20px; align-items:center; gap:12px; padding:15px 17px; list-style:none; cursor:pointer; background:#f5f9fa; }
 .section-content-workspace > summary::-webkit-details-marker { display:none; }
@@ -1263,6 +1269,7 @@
 .studio-ai-applied { background:#edf7ff; border-color:#b7d7ea; }
 .studio-ai-applied-actions button:first-child { background:#194d70; border-color:#194d70; color:#fff; }
 .ai-proposal-dialog { display:flex!important; flex-direction:column; max-height:92vh; max-height:92dvh; overflow:hidden!important; gap:12px; }
+.lesson-review-dialog { height:min(850px, calc(100vh - 24px)); height:min(850px, calc(100dvh - 24px)); max-height:calc(100vh - 24px)!important; max-height:calc(100dvh - 24px)!important; }
 .ai-proposal-dialog>.ai-proposal-body { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:3px 8px 16px 2px; }
 .ai-proposal-dialog>[data-slot="dialog-header"] { flex-shrink:0; padding-right:32px; }
 .ai-review-guide { padding:14px; border:1px solid #b9ddd2; border-radius:10px; background:#eef9f5; color:#19483d; }

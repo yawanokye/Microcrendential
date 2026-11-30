@@ -18,7 +18,7 @@ const checks=[],errors=[];let browser;
 try {
   let ready=false;for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health/live')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert.ok(ready);
   browser=await playwright.chromium.launch({headless:true,executablePath:process.env.TEST_CHROMIUM_EXECUTABLE||playwright.chromium.executablePath(),args:process.env.TEST_CHROMIUM_EXECUTABLE?['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']:[]});
-  const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'ucc_render_session',value:cookie('owner'),url:origin}]);const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>void dialog.accept());
+  const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'ucc_render_session',value:cookie('owner'),url:origin}]);const page=await context.newPage();page.on('pageerror',error=>{errors.push(error.message);console.error('Browser page error:',error.stack||error.message);});page.on('dialog',dialog=>void dialog.accept());
   let agentRequest,readingRequest;
   await page.route('**/api/course-ai/design',async route=>{
     const request=route.request();
@@ -47,7 +47,7 @@ try {
   await taskbar.getByRole('button',{name:'Next: Review brief and generate outline'}).waitFor();
   await taskbar.getByRole('button',{name:'Next: Review brief and generate outline'}).click();await page.getByRole('button',{name:'Generate outline for approval'}).click();
   let generatedDialog=page.getByRole('dialog');await generatedDialog.getByRole('heading',{name:'Approve the course outline'}).waitFor();await generatedDialog.getByRole('button',{name:'Approve outline and develop saved sections'}).click();
-  generatedDialog=page.getByRole('dialog');await generatedDialog.getByRole('heading',{name:'Review lessons, activities and assessment'}).waitFor();await generatedDialog.getByRole('button',{name:'Keep current draft'}).click();
+  generatedDialog=page.getByRole('dialog');try{await generatedDialog.getByRole('heading',{name:'Review lessons, activities and assessment'}).waitFor();}catch(error){console.error('Review diagnostic:',(await page.locator('body').innerText()).slice(0,8000));console.error('Page errors:',errors);throw error;}await generatedDialog.getByRole('button',{name:'Keep current draft'}).click();
   await taskbar.getByRole('button',{name:'Next: Review lessons and activities'}).waitFor();assert.match(await taskbar.locator('li').filter({hasText:'Approve outline'}).innerText(),/Completed/);
   checks.push('The progress bar follows the approved outline through lesson generation');
   checks.push('The agent conversation produces an editable outline brief without changing the course');
@@ -61,10 +61,13 @@ try {
   const existingTitle=await page.locator('.studio-command-bar h2').innerText();await saved.filter({hasText:'lessons'}).getByRole('button',{name:'Review saved proposal'}).click();dialog=page.getByRole('dialog');
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
   checks.push('Facilitators can reorder an outline, preserve an existing course and undo approved draft changes');
+  await showCreate();
+  await page.route('**/api/library',async route=>{const type=route.request().postDataJSON()?.type;const resource=type==='video'?{id:'archive:review-video',title:'Evidence teaching video',authors:['Open educator'],year:2024,type:'video',subject:'',url:'https://archive.org/details/review-video',doi:'',source:'Internet Archive',license:'CC BY',abstract:''}:{id:'review-book',title:'Open evidence book',authors:['Open educator'],year:2024,type:'book',subject:'',url:'https://example.org/review-book',doi:'',source:'Open collection',license:'CC BY',abstract:''};await route.fulfill({json:{resources:type==='article'?[]:[resource],warnings:[]}});});
   const aiHome=page.locator('.studio-ai-home');await aiHome.getByRole('heading',{name:'Saved AI proposals'}).waitFor();await aiHome.locator('.studio-ai-saved > summary').click();
   const generated=aiHome.locator('article').filter({hasText:'Lessons and activities ready to review'});
   await generated.getByRole('button',{name:'Review as a new course'}).click();dialog=page.getByRole('dialog');
   await dialog.getByText('Generated lessons and learning blocks',{exact:false}).waitFor();
+  const resourceSection=dialog.locator('.ai-suggested-resources details').first();await resourceSection.getByText(/2 suggestions/).waitFor();await resourceSection.locator('summary').click();await resourceSection.getByRole('link',{name:'Open evidence book'}).waitFor();await resourceSection.getByRole('button',{name:'Add to draft review'}).first().click();
   await dialog.getByRole('button',{name:'Review lessons and outcome links'}).click();
   await page.waitForFunction(()=>document.activeElement?.id==='ai-review-lessons');
   assert.equal(await dialog.locator('.ai-proposal-actions').getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).isVisible(),true);
@@ -74,6 +77,8 @@ try {
   await dialog.getByRole('button',{name:'Apply selected changes'}).click();
   await dialog.waitFor({state:'hidden'});
   assert.equal(await page.locator('.studio-command-bar h2').innerText(),'Procurement evidence and responsible decisions');
+  await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
+  assert.ok(await page.locator('.section-content-workspace-list').getByText('Open evidence book',{exact:false}).count()>0);
   const applied=page.locator('.studio-ai-applied');assert.match(await applied.innerText(),/not saved yet/i);
   await applied.getByRole('button',{name:'Review lessons'}).click();await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
   await showCreate();await taskbar.getByRole('button',{name:'Next: Save draft'}).waitFor();
@@ -121,6 +126,10 @@ try {
   await bookCard.getByRole('button',{name:'Create a source-based reading'}).click();
   const readingDialog=page.getByRole('dialog').filter({hasText:'Review lesson changes'});await readingDialog.waitFor();
   assert.equal(readingRequest.confirmed,'true');await readingDialog.getByText('Open evidence textbook',{exact:false}).first().waitFor();
+  await page.setViewportSize({width:390,height:640});
+  const reviewBody=readingDialog.locator('.ai-proposal-body');await reviewBody.evaluate(element=>{element.scrollTop=element.scrollHeight;});
+  try { await page.waitForFunction(()=>{const button=document.querySelector('.lesson-review-dialog .ai-proposal-actions button:last-child');if(!button)return false;const r=button.getBoundingClientRect();return r.top>=0&&r.bottom<=window.innerHeight;}); } catch(error) { console.error('Lesson review layout:',await readingDialog.evaluate(el=>({dialog:el.getBoundingClientRect().toJSON(),footer:el.querySelector('footer')?.getBoundingClientRect().toJSON(),button:el.querySelector('footer button:last-child')?.getBoundingClientRect().toJSON(),height:innerHeight,computed:getComputedStyle(el).cssText})));throw error; }
+  await page.setViewportSize({width:1280,height:900});
   assert.equal(await readingDialog.getByLabel('How to add this reading').inputValue(),'new');
   await readingDialog.getByRole('button',{name:'Apply selected changes'}).click();await readingDialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>Array.from(document.querySelectorAll('.section-content-workspace-list')).some(element=>element.textContent?.includes('source-based reading')));
@@ -136,6 +145,7 @@ try {
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   await dialog.getByRole('button',{name:'Apply and save draft'}).click();await dialog.waitFor({state:'hidden'});
+  await showCreate();
   await taskbar.getByRole('button',{name:'Next: Review course for approval'}).waitFor();
   assert.match(await page.locator('.studio-ai-applied').innerText(),/saved as a draft/i);
   checks.push('A reviewed proposal can be applied and saved in one action while keeping existing course identity');
@@ -145,7 +155,7 @@ try {
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});
-  await showEditor();assert.notEqual(await page.getByLabel('Unique course code').inputValue(),existingCode,'A separate AI course receives a fresh code');
+  await showEditor();await page.getByLabel('Jump to any stage').selectOption('details');assert.notEqual(await page.getByLabel('Unique course code').inputValue(),existingCode,'A separate AI course receives a fresh code');
   await page.getByLabel('Unique course code').fill(existingCode);await showCreate();await taskbar.getByRole('button',{name:'Next: Save draft'}).click();
   const codeConflict=page.locator('.studio-code-conflict');await codeConflict.getByRole('heading',{name:'Choose how to continue'}).waitFor();
   assert.equal(await codeConflict.getByRole('button',{name:'Save with new code'}).isEnabled(),false);
@@ -158,7 +168,7 @@ try {
   await page.locator('.studio-command-bar .draft-state').getByText('new',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Save draft',exact:true}).first().click();await codeConflict.waitFor();
   await codeConflict.getByLabel('New course code').fill('UCC-E2E-NEW-COPY');await codeConflict.getByRole('button',{name:'Save with new code'}).click();
-  await codeConflict.waitFor({state:'hidden'});await showEditor();assert.equal(await page.getByLabel('Unique course code').inputValue(),'UCC-E2E-NEW-COPY');
+  await codeConflict.waitFor({state:'hidden'});await showEditor();await page.getByLabel('Jump to any stage').selectOption('details');assert.equal(await page.getByLabel('Unique course code').inputValue(),'UCC-E2E-NEW-COPY');
   checks.push('Duplicate codes show clear recovery options and a new code saves without replacing the existing course');
   await showCreate();const recover=page.locator('.studio-ai-recovery');if(!await recover.evaluate(element=>element.open))await recover.locator('summary').click();
   const previousCopy=recover.locator('.studio-ai-copy').filter({hasText:existingTitle});await previousCopy.getByRole('button',{name:'Restore copy'}).first().click();
