@@ -18,7 +18,7 @@ const checks=[],errors=[];let browser;
 try {
   let ready=false;for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health/live')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert.ok(ready);
   browser=await playwright.chromium.launch({headless:true,executablePath:process.env.TEST_CHROMIUM_EXECUTABLE||playwright.chromium.executablePath(),args:process.env.TEST_CHROMIUM_EXECUTABLE?['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']:[]});
-  const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'ucc_render_session',value:cookie('owner'),url:origin}]);const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>void dialog.accept());
+  const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'ucc_render_session',value:cookie('owner'),url:origin}]);const page=await context.newPage();page.on('pageerror',error=>{errors.push(error.message);console.error('Browser page error:',error.stack||error.message);});page.on('dialog',dialog=>void dialog.accept());
   let agentRequest,readingRequest;
   await page.route('**/api/course-ai/design',async route=>{
     const request=route.request();
@@ -47,7 +47,7 @@ try {
   await taskbar.getByRole('button',{name:'Next: Review brief and generate outline'}).waitFor();
   await taskbar.getByRole('button',{name:'Next: Review brief and generate outline'}).click();await page.getByRole('button',{name:'Generate outline for approval'}).click();
   let generatedDialog=page.getByRole('dialog');await generatedDialog.getByRole('heading',{name:'Approve the course outline'}).waitFor();await generatedDialog.getByRole('button',{name:'Approve outline and develop saved sections'}).click();
-  generatedDialog=page.getByRole('dialog');await generatedDialog.getByRole('heading',{name:'Review lessons, activities and assessment'}).waitFor();await generatedDialog.getByRole('button',{name:'Keep current draft'}).click();
+  generatedDialog=page.getByRole('dialog');try{await generatedDialog.getByRole('heading',{name:'Review lessons, activities and assessment'}).waitFor();}catch(error){console.error('Review diagnostic:',(await page.locator('body').innerText()).slice(0,8000));console.error('Page errors:',errors);throw error;}await generatedDialog.getByRole('button',{name:'Keep current draft'}).click();
   await taskbar.getByRole('button',{name:'Next: Review lessons and activities'}).waitFor();assert.match(await taskbar.locator('li').filter({hasText:'Approve outline'}).innerText(),/Completed/);
   checks.push('The progress bar follows the approved outline through lesson generation');
   checks.push('The agent conversation produces an editable outline brief without changing the course');
