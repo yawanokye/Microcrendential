@@ -61,10 +61,13 @@ try {
   const existingTitle=await page.locator('.studio-command-bar h2').innerText();await saved.filter({hasText:'lessons'}).getByRole('button',{name:'Review saved proposal'}).click();dialog=page.getByRole('dialog');
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
   checks.push('Facilitators can reorder an outline, preserve an existing course and undo approved draft changes');
+  await showCreate();
+  await page.route('**/api/library',async route=>{const type=route.request().postDataJSON()?.type;const resource=type==='video'?{id:'archive:review-video',title:'Evidence teaching video',authors:['Open educator'],year:2024,type:'video',subject:'',url:'https://archive.org/details/review-video',doi:'',source:'Internet Archive',license:'CC BY',abstract:''}:{id:'review-book',title:'Open evidence book',authors:['Open educator'],year:2024,type:'book',subject:'',url:'https://example.org/review-book',doi:'',source:'Open collection',license:'CC BY',abstract:''};await route.fulfill({json:{resources:type==='article'?[]:[resource],warnings:[]}});});
   const aiHome=page.locator('.studio-ai-home');await aiHome.getByRole('heading',{name:'Saved AI proposals'}).waitFor();await aiHome.locator('.studio-ai-saved > summary').click();
   const generated=aiHome.locator('article').filter({hasText:'Lessons and activities ready to review'});
   await generated.getByRole('button',{name:'Review as a new course'}).click();dialog=page.getByRole('dialog');
   await dialog.getByText('Generated lessons and learning blocks',{exact:false}).waitFor();
+  const resourceSection=dialog.locator('.ai-suggested-resources details').first();await resourceSection.getByText(/2 suggestions/).waitFor();await resourceSection.locator('summary').click();await resourceSection.getByRole('link',{name:'Open evidence book'}).waitFor();await resourceSection.getByRole('button',{name:'Add to draft review'}).first().click();
   await dialog.getByRole('button',{name:'Review lessons and outcome links'}).click();
   await page.waitForFunction(()=>document.activeElement?.id==='ai-review-lessons');
   assert.equal(await dialog.locator('.ai-proposal-actions').getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).isVisible(),true);
@@ -74,6 +77,8 @@ try {
   await dialog.getByRole('button',{name:'Apply selected changes'}).click();
   await dialog.waitFor({state:'hidden'});
   assert.equal(await page.locator('.studio-command-bar h2').innerText(),'Procurement evidence and responsible decisions');
+  await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
+  assert.ok(await page.locator('.section-content-workspace-list').getByText('Open evidence book',{exact:false}).count()>0);
   const applied=page.locator('.studio-ai-applied');assert.match(await applied.innerText(),/not saved yet/i);
   await applied.getByRole('button',{name:'Review lessons'}).click();await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();
   await showCreate();await taskbar.getByRole('button',{name:'Next: Save draft'}).waitFor();
@@ -136,6 +141,7 @@ try {
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   await dialog.getByRole('button',{name:'Apply and save draft'}).click();await dialog.waitFor({state:'hidden'});
+  await showCreate();
   await taskbar.getByRole('button',{name:'Next: Review course for approval'}).waitFor();
   assert.match(await page.locator('.studio-ai-applied').innerText(),/saved as a draft/i);
   checks.push('A reviewed proposal can be applied and saved in one action while keeping existing course identity');

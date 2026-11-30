@@ -1945,6 +1945,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     rememberStudio();restoreSnapshot(next);setAiJourney(nextJourney);setAiEditorReady(true);setAiApplied(nextApplied);
     setContentSectionId(next.design.sections[0]?.id||"section-1");setAuthoringMethod("ai");setLearnerPreviewOpen(false);setIllustrativeTemplateLoaded(false);
     if(meta.suggestions[0]){setQuery(meta.suggestions[0].openResourceQuery);setYoutubeSearchUrl(meta.suggestions[0].youtubeSearchUrl);}
+    setWorkspaceView("editor");setStep("content");
     return saveAfterApply ? await saveCourse("draft",{snapshot:next,journey:nextJourney}) : false;
   };
   const hydrateStudioCourse = (editable: StudioDraft, originalStatus = editable.status) => {
