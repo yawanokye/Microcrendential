@@ -155,7 +155,7 @@ try {
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});
-  await showEditor();assert.notEqual(await page.getByLabel('Unique course code').inputValue(),existingCode,'A separate AI course receives a fresh code');
+  await showEditor();await page.getByLabel('Jump to any stage').selectOption('details');assert.notEqual(await page.getByLabel('Unique course code').inputValue(),existingCode,'A separate AI course receives a fresh code');
   await page.getByLabel('Unique course code').fill(existingCode);await showCreate();await taskbar.getByRole('button',{name:'Next: Save draft'}).click();
   const codeConflict=page.locator('.studio-code-conflict');await codeConflict.getByRole('heading',{name:'Choose how to continue'}).waitFor();
   assert.equal(await codeConflict.getByRole('button',{name:'Save with new code'}).isEnabled(),false);
@@ -168,7 +168,7 @@ try {
   await page.locator('.studio-command-bar .draft-state').getByText('new',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Save draft',exact:true}).first().click();await codeConflict.waitFor();
   await codeConflict.getByLabel('New course code').fill('UCC-E2E-NEW-COPY');await codeConflict.getByRole('button',{name:'Save with new code'}).click();
-  await codeConflict.waitFor({state:'hidden'});await showEditor();assert.equal(await page.getByLabel('Unique course code').inputValue(),'UCC-E2E-NEW-COPY');
+  await codeConflict.waitFor({state:'hidden'});await showEditor();await page.getByLabel('Jump to any stage').selectOption('details');assert.equal(await page.getByLabel('Unique course code').inputValue(),'UCC-E2E-NEW-COPY');
   checks.push('Duplicate codes show clear recovery options and a new code saves without replacing the existing course');
   await showCreate();const recover=page.locator('.studio-ai-recovery');if(!await recover.evaluate(element=>element.open))await recover.locator('summary').click();
   const previousCopy=recover.locator('.studio-ai-copy').filter({hasText:existingTitle});await previousCopy.getByRole('button',{name:'Restore copy'}).first().click();
