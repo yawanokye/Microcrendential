@@ -2640,7 +2640,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
       if (target instanceof HTMLDetailsElement && !target.open) target.querySelector<HTMLElement>("summary")?.click();
       requestAnimationFrame(() => {
         target.scrollIntoView({behavior:"smooth",block:"center"});
-        const control = target.querySelector<HTMLElement>('[aria-invalid="true"], input:not([type="hidden"]), textarea, select, button');
+        const control = target.querySelector<HTMLElement>('[aria-invalid="true"]') || target.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select, button');
         (control || target).focus({preventScroll:true});
       });
       setIssueDestination(null);
