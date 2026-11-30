@@ -1269,6 +1269,7 @@
 .studio-ai-applied { background:#edf7ff; border-color:#b7d7ea; }
 .studio-ai-applied-actions button:first-child { background:#194d70; border-color:#194d70; color:#fff; }
 .ai-proposal-dialog { display:flex!important; flex-direction:column; max-height:92vh; max-height:92dvh; overflow:hidden!important; gap:12px; }
+.lesson-review-dialog { height:min(850px, calc(100vh - 24px)); height:min(850px, calc(100dvh - 24px)); max-height:calc(100vh - 24px)!important; max-height:calc(100dvh - 24px)!important; }
 .ai-proposal-dialog>.ai-proposal-body { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:3px 8px 16px 2px; }
 .ai-proposal-dialog>[data-slot="dialog-header"] { flex-shrink:0; padding-right:32px; }
 .ai-review-guide { padding:14px; border:1px solid #b9ddd2; border-radius:10px; background:#eef9f5; color:#19483d; }

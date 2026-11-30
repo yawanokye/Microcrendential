@@ -128,7 +128,7 @@ try {
   assert.equal(readingRequest.confirmed,'true');await readingDialog.getByText('Open evidence textbook',{exact:false}).first().waitFor();
   await page.setViewportSize({width:390,height:640});
   const reviewBody=readingDialog.locator('.ai-proposal-body');await reviewBody.evaluate(element=>{element.scrollTop=element.scrollHeight;});
-  const applyBounds=await readingDialog.getByRole('button',{name:'Apply selected changes'}).boundingBox();assert.ok(applyBounds && applyBounds.y>=0 && applyBounds.y+applyBounds.height<=640,'Lesson review apply action stays on screen');
+  try { await page.waitForFunction(()=>{const button=document.querySelector('.lesson-review-dialog .ai-proposal-actions button:last-child');if(!button)return false;const r=button.getBoundingClientRect();return r.top>=0&&r.bottom<=window.innerHeight;}); } catch(error) { console.error('Lesson review layout:',await readingDialog.evaluate(el=>({dialog:el.getBoundingClientRect().toJSON(),footer:el.querySelector('footer')?.getBoundingClientRect().toJSON(),button:el.querySelector('footer button:last-child')?.getBoundingClientRect().toJSON(),height:innerHeight,computed:getComputedStyle(el).cssText})));throw error; }
   await page.setViewportSize({width:1280,height:900});
   assert.equal(await readingDialog.getByLabel('How to add this reading').inputValue(),'new');
   await readingDialog.getByRole('button',{name:'Apply selected changes'}).click();await readingDialog.waitFor({state:'hidden'});
