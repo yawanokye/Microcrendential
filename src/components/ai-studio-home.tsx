@@ -8,7 +8,7 @@ import { aiJourneyView, type AiJourney, type AiNext } from "@/lib/ai-design-prog
 export type SavedCourseAiJob = {
   id: string; mode: string; status: string; createdAt: string;
   stage?: string; outlineApproved?: boolean;
-  proposal?: CourseAiProposal; progress?: { total: number; completed: number };
+  proposal?: CourseAiProposal; progress?: { total: number; completed: number; sections?: Array<{ index: number; status: string; phase: string }> };
 };
 type WorkingCopy = { key: string; title: string; code: string; updatedAt: string; value: Record<string, unknown> };
 

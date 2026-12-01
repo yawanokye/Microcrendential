@@ -16,7 +16,7 @@ export type AiJourneyJob = {
   mode: string;
   status: string;
   outlineApproved?: boolean;
-  progress?: { total: number; completed: number };
+  progress?: { total: number; completed: number; sections?: Array<{ index: number; status: string; phase: string }> };
   proposal?: { stage?: string; draft?: { title?: string } };
 };
 export type AiStepStatus = "complete" | "current" | "waiting" | "upcoming" | "skipped" | "unrecorded";
@@ -49,7 +49,7 @@ export function aiJourneyView(journey: AiJourney | null, job: AiJourneyJob | und
       const part=phase === "outline" ? "outline" : isImprovement ? "improvements" : "lessons";
       if (!job) {next="requests";label="Next: Find the saved request";message="Open saved AI requests to continue this course.";}
       else if (failed) {next="requests";label="Next: Retry the saved request";message=`The ${part} request needs attention. Open it and select Resume saved request.`;}
-      else if (waiting) {next="requests";label="Next: View generation progress";message=`The ${part} ${phase === "outline" ? "is" : "are"} being prepared${job.progress?.total ? `, ${job.progress.completed} of ${job.progress.total} sections complete` : ""}.`;}
+      else if (waiting) {const current=job.progress?.sections?.find(section=>section.status==="running");next="requests";label="Next: View generation progress";message=`The ${part} ${phase === "outline" ? "is" : "are"} being prepared${job.progress?.total ? `, ${job.progress.completed} of ${job.progress.total} sections complete` : ""}${current ? `; ${current.phase==="resources"?"finding resources for":"developing"} section ${current.index+1}` : ""}.`;}
       else if (job.status === "completed" && job.proposal) {
         next="review";label=phase === "outline" ? "Next: Review the outline" : "Next: Review lessons and activities";
         message=phase === "outline" ? "The outline is ready. Review and approve it to develop the lessons." : "The lessons and activities are ready. Review them and apply the selected changes.";

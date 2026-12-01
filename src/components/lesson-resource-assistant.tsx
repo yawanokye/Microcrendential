@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { CourseMaterialRecord } from "@/lib/course-design";
-import { safeLibraryUrl, type LibraryResource } from "@/lib/open-library-policy";
+import { isSpecificResourceLink, type LibraryResource } from "@/lib/open-library-policy";
 
 import { educationalVideoEmbed } from "@/lib/lesson-resources";
 
@@ -22,7 +22,7 @@ export function LessonResourceAssistant({lesson,busy,onVideo,onReading}:{
       const response=await fetch("/api/library",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"search",query:query.trim(),page:1})});
       const result=await response.json() as {resources?:LibraryResource[];warnings?:string[];error?:string};
       if(!response.ok)throw new Error(result.error || "The resource search could not be completed.");
-      setResources((result.resources || []).filter(item=>Boolean(safeLibraryUrl(item.url))));setWarnings(result.warnings||[]);setSearched(true);
+      setResources((result.resources || []).filter(item=>isSpecificResourceLink(item.url)));setWarnings(result.warnings||[]);setSearched(true);
     } catch(e) {setError(e instanceof Error?e.message:"The resource search could not be completed.");}
     finally {setSearching(false);}
   };

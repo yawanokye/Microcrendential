@@ -89,7 +89,7 @@ export type CourseAiProposal = {
     questionLimit: number;
     certificateEnabled: boolean;
   };
-  sectionSuggestions: Array<{ sectionId: string; sectionTitle: string; activityTitle: string; activitySummary: string; youtubeSearchUrl: string; openResourceQuery: string }>;
+  sectionSuggestions: Array<{ sectionId: string; sectionTitle: string; activityTitle: string; activitySummary: string; youtubeSearchUrl: string; openResourceQuery: string; resources?: { video: "found" | "missing" | "unavailable" | "skipped"; reading: "found" | "missing" | "unavailable" | "skipped"; items: LibraryResource[]; warnings: string[] } }>;
   warnings: string[];
 };
 
@@ -103,6 +103,7 @@ export type GenerateInput = {
   sourceNote?: string;
   verification?: boolean;
   generationStrategy?: "sectioned";
+  resourceOptions?: { videos: boolean; readings: boolean };
   sectionTopic?: string;
   targetMaterialId?: string;
   targetCourseCode?: string;
@@ -148,6 +149,7 @@ export function courseAiStatus() {
     available: openai || vertex,
     defaultProvider: (process.env.COURSE_AI_PROVIDER || "auto").toLowerCase(),
     timeoutSeconds: aiTimeoutSeconds(),
+    resourceSearch: { youtubeConfigured: configured(process.env.YOUTUBE_API_KEY) },
     providers: [
       { id: "openai", label: "OpenAI", configured: openai, model: process.env.OPENAI_COURSE_MODEL || "gpt-5-mini", use: "Course structure, lessons, activities and assessment design" },
       { id: "vertex", label: "Google Vertex AI", configured: vertex, model: process.env.GOOGLE_VERTEX_MODEL || "gemini-2.5-flash", use: "Text, documents, public YouTube, audio and video analysis" },
@@ -159,7 +161,7 @@ export function promptFor(input: GenerateInput) {
   if (input.mode === "agent" && input.agentMessages && input.agentSummary) return agentPrompt(input.agentMessages, input.agentSummary, input.sourceText, input.sourceFile?.name, input.sourceTotalCharacters || input.sourceText.length);
   const sourceLabel = input.mode === "idea" ? "course synopsis or idea" : input.mode === "manual" ? "uploaded learning manual" : input.mode === "media" ? "video or audio source" : "current course draft";
   const expandTeaching = input.mode !== "lesson" || input.action === "Develop full teaching notes" || Boolean(input.readingSource);
-  return `Design an academically credible, practical microcredential from the ${sourceLabel} below.
+  return `Design an academically credible, practical microcredential from the ${sourceLabel} below. Preserve the meaning of the facilitator's stated objectives and ensure they are covered; do not silently replace or narrow them.
 
 ${input.stage === "outline" ? "OUTLINE ONLY: Return the course brief, measurable outcomes and section titles/purposes for approval. Keep lessonHtml, conceptsHtml, exampleHtml, activityInstructions and assessmentQuestions empty. Return interactive.items as an empty array. Do not develop lessons yet." : "Develop the approved outline if supplied. Generate one native formative interactive activity per section. Use knowledge_check, matching, sequencing, flashcards or scenario. Use 2–6 items, stable item IDs, exact answers and specific explanatory feedback. Matching answers must be distinct. For sequencing, order contains all item IDs once in the correct order. For other formats order is empty. Flashcard answers are intentionally revealed during practice."}
 ${input.mode === "lesson" ? `LESSON TASK: ${input.action || "Improve this lesson"}. Change only the supplied lesson. Preserve the provided outcome meanings. For rubric tasks include an explicit criterion/marks table in lessonHtml. Use British English and varied, natural prose.` : ""}
