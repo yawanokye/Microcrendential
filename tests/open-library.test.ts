@@ -36,9 +36,23 @@ test('Video discovery includes declared open videos outside selected collections
     {identifier:'private',title:'Online facilitation',licenseurl:'https://example.com/licence'},
     {identifier:'../evil',title:'Online facilitation',licenseurl:'https://creativecommons.org/licenses/by/4.0/'}
   ]}},'online facilitation');
-  assert.deepEqual(videos.map(v=>v.id),['archive:lesson','archive:other']);
+  assert.deepEqual(videos.map(v=>v.id),['archive:lesson']);
   assert.equal(videos[0].url,'https://archive.org/details/lesson');
   assert.doesNotMatch(archiveVideoUrl('online facilitation','').searchParams.get('q')||'',/collection:/);
+});
+
+test('Specific topic searches reject unrelated catalogue and video results',async()=>{
+  const {openLibraryBooks,archiveVideos}=await import('../src/lib/library-media');
+  const books=openLibraryBooks({docs:[
+    {key:'/works/OL1W',title:'Facilitating learning online',ebook_access:'public'},
+    {key:'/works/OL2W',title:'Opera',subject:['Latin poetry'],ebook_access:'public'}
+  ]},'online facilitation');
+  assert.deepEqual(books.map(book=>book.title),['Facilitating learning online']);
+  const videos=archiveVideos({response:{docs:[
+    {identifier:'teaching',title:'Online facilitation for teachers',licenseurl:'https://creativecommons.org/licenses/by/4.0/'},
+    {identifier:'trade',title:'Digital trade agreements',description:'An online discussion about international trade',licenseurl:'https://creativecommons.org/licenses/by/4.0/'}
+  ]}},'online facilitation');
+  assert.deepEqual(videos.map(video=>video.id),['archive:teaching']);
 });
 
 test('Public book results remain available when the research provider rejects a request',async()=>{
