@@ -1,4 +1,5 @@
-const commonWords = new Set(["about", "after", "against", "along", "basic", "course", "create", "design", "develop", "during", "each", "effective", "example", "first", "following", "foundation", "foundations", "from", "guide", "help", "introduction", "learner", "learners", "learning", "lesson", "lessons", "module", "overview", "practice", "provide", "section", "skills", "student", "students", "their", "these", "through", "using", "video", "what", "when", "with", "your"]);
+const commonWords = new Set(["about", "after", "against", "along", "during", "each", "first", "following", "from", "their", "these", "through", "using", "what", "when", "with", "your"]);
+const genericWords = new Set(["basic", "course", "create", "design", "develop", "effective", "example", "foundation", "foundations", "guide", "help", "introduction", "learner", "learners", "learning", "lesson", "lessons", "module", "overview", "practice", "provide", "section", "skills", "student", "students", "video"]);
 
 function root(word: string) {
   let value = word.toLowerCase();
@@ -12,9 +13,9 @@ function root(word: string) {
 }
 
 /** This is only a metadata match; facilitators still review the source itself. */
-export function relevanceTerms(text: string) {
+export function relevanceTerms(text: string, ignoreGeneric = false) {
   return [...new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
-    .filter(word => (word.length >= 4 || word === "ai") && !commonWords.has(word))
+    .filter(word => (word.length >= 4 || word === "ai") && !commonWords.has(word) && !(ignoreGeneric && genericWords.has(word)))
     .map(root))];
 }
 

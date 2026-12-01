@@ -16,7 +16,7 @@ function queryFor(value: string, fallback: string) {
 
 /** A title/description match is a lead for a human reviewer, not proof of quality. */
 export function rankLessonResources(resources: LibraryResource[], topic: string, isVideo: boolean) {
-  const words = relevanceTerms(topic);
+  const words = relevanceTerms(topic, true);
   return resources.flatMap(resource => {
     if (!isSpecificResourceLink(resource.url) || (resource.type === "video") !== isVideo || (isVideo && !educationalVideoEmbed(resource)) || (!isVideo && !readingTypes.has(resource.type.toLowerCase()))) return [];
     const text = `${resource.title} ${resource.subject} ${resource.abstract}`;

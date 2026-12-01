@@ -5,6 +5,7 @@ import { isSpecificResourceLink, type LibraryResource } from "../src/lib/open-li
 import { youtubeVideoUrl, youtubeVideos } from "../src/lib/library-media";
 import { normalizePlan, type GenerateInput, type RawPlan } from "../src/lib/course-ai";
 import { isBookCataloguePage } from "../src/lib/lesson-resources";
+import { matchesResourceTopic } from "../src/lib/resource-relevance";
 
 const request: GenerateInput = { mode: "idea", stage: "lessons", provider: "openai", sourceText: "Procurement course", sectionCount: 1 };
 const raw = {
@@ -91,4 +92,11 @@ test("resource ranking recognises common forms of a lesson topic", () => {
   const book=item("Facilitating learning online", "https://openlibrary.org/works/OL123W", "book");
   const unrelated=item("Digital trade agreements", "https://example.org/book/trade", "book");
   assert.deepEqual(rankLessonResources([unrelated,book],"Online facilitation",false).map(resource=>resource.title),[book.title]);
+});
+
+test("manual searches keep meaningful course design and learning terms", () => {
+  assert.equal(matchesResourceTopic("course design", "Industrial design"), false);
+  assert.equal(matchesResourceTopic("course design", "Designing a course"), true);
+  assert.equal(matchesResourceTopic("online learning", "Online trade negotiation"), false);
+  assert.equal(matchesResourceTopic("online learning", "Learning online"), true);
 });
