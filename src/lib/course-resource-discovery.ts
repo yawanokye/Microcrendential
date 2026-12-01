@@ -43,12 +43,7 @@ export async function discoverCourseSectionResources(proposal: CourseAiProposal,
     let result: Awaited<ReturnType<ResourceSearch>>;
     try {
       result = await search(queries[kind], kind === "video" ? "video" : "reading");
-      let ranked = rankLessonResources(result.resources, topic, kind === "video");
-      if (kind === "reading" && !ranked.length) {
-        const books = await search(queries.reading, "book");
-        result.warnings.push(...books.warnings);
-        ranked = rankLessonResources(books.resources, topic, false);
-      }
+      const ranked = rankLessonResources(result.resources, topic, kind === "video");
       status.warnings.push(...result.warnings);
       const resource = ranked[0];
       if (!resource) { status[kind] = result.warnings.length ? "unavailable" : "missing"; return; }
