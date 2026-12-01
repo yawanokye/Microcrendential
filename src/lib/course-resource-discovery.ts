@@ -2,13 +2,13 @@ import type { CourseAiProposal, GenerateInput } from "./course-ai";
 import { suggestedResourceMaterial } from "./ai-suggested-resource";
 import { educationalVideoEmbed } from "./lesson-resources";
 import { isSpecificResourceLink, type LibraryResource } from "./open-library-policy";
+import { matchingTerms, relevanceTerms } from "./resource-relevance";
 
 type ResourceSearch = (query: string, type: "video" | "reading" | "book") => Promise<{ resources: LibraryResource[]; warnings: string[] }>;
 type SearchState = "found" | "missing" | "unavailable" | "skipped";
 const stopWords = new Set(["about", "after", "against", "along", "basic", "course", "create", "design", "develop", "during", "each", "effective", "example", "first", "following", "foundation", "foundations", "from", "guide", "help", "introduction", "learn", "learner", "learners", "learning", "lesson", "lessons", "module", "overview", "practice", "provide", "section", "skills", "student", "students", "their", "these", "through", "using", "video", "what", "when", "with", "your"]);
 const readingTypes = new Set(["article", "book", "book-chapter", "dissertation", "preprint", "report", "review", "reading", "text", "journal-article", "proceedings-article"]);
 function words(text: string) { return [...new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).filter(word => !stopWords.has(word)))]; }
-function terms(text: string) { return words(text).map(word => word.length > 5 && /s$/.test(word) && !/(ss|is|us)$/.test(word) ? word.slice(0,-1) : word); }
 function queryFor(value: string, fallback: string) {
   const searchWords = words(value).slice(0, 3);
   return (searchWords.length ? searchWords.join(" ") : fallback.trim()).slice(0, 180);
@@ -16,11 +16,11 @@ function queryFor(value: string, fallback: string) {
 
 /** A title/description match is a lead for a human reviewer, not proof of quality. */
 export function rankLessonResources(resources: LibraryResource[], topic: string, isVideo: boolean) {
-  const words = terms(topic);
+  const words = relevanceTerms(topic);
   return resources.flatMap(resource => {
     if (!isSpecificResourceLink(resource.url) || (resource.type === "video") !== isVideo || (isVideo && !educationalVideoEmbed(resource)) || (!isVideo && !readingTypes.has(resource.type.toLowerCase()))) return [];
-    const text = `${resource.title} ${resource.subject} ${resource.abstract}`.toLowerCase();
-    const score = words.filter(word => text.includes(word)).length;
+    const text = `${resource.title} ${resource.subject} ${resource.abstract}`;
+    const score = matchingTerms(words, text);
     const required = words.length > 2 ? 2 : words.length ? 1 : 0;
     return score >= required ? [{ resource, score }] : [];
   }).sort((a, b) => b.score - a.score).map(item => item.resource);

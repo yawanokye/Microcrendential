@@ -86,3 +86,9 @@ test("book catalogue records are distinguished from actual chapter pages", () =>
   assert.equal(isBookCataloguePage({ type: "book", url: "https://openstax.org/books/biology/pages/1-introduction" }), false);
   assert.equal(isBookCataloguePage({ type: "article", url: "https://example.org/article/123" }), false);
 });
+
+test("resource ranking recognises common forms of a lesson topic", () => {
+  const book=item("Facilitating learning online", "https://openlibrary.org/works/OL123W", "book");
+  const unrelated=item("Digital trade agreements", "https://example.org/book/trade", "book");
+  assert.deepEqual(rankLessonResources([unrelated,book],"Online facilitation",false).map(resource=>resource.title),[book.title]);
+});
