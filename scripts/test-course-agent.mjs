@@ -98,6 +98,16 @@ try {
   let readingJob;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs');readingJob=list.data.jobs.find(item=>item.id===payload.job.id);if(['completed','failed'].includes(readingJob?.status))break;await new Promise(r=>setTimeout(r,100));}
   assert.equal(readingJob?.status,'completed',readingJob?.error);assert.equal(readingJob.proposal.readingSource.url,'https://example.org/open');assert.match(readingJob.proposal.draft.materials[0].readableHtml,/Source and attribution/);
   checks.push('Source-based readings require a reuse review and retain attribution in the saved proposal');
+  const redesign=new FormData(), existingText='Existing decision evidence lesson for the selected section.';
+  const existingOutline={title:approved.title,description:approved.description,discipline:approved.discipline,design:{...approved.design,sections:approved.design.sections.slice(0,1),outcomes:approved.design.outcomes.slice(0,1)}};
+  redesign.append('mode','improve');redesign.append('stage','lessons');redesign.append('sectionedRedesign','true');redesign.append('targetCourseCode','E2E-NATIVE');
+  redesign.append('sourceText',existingText);redesign.append('sourceSpans',JSON.stringify([{label:'Existing section',start:0,end:existingText.length}]));redesign.append('approvedOutline',JSON.stringify(existingOutline));
+  redesign.append('findVideos','false');redesign.append('findReadings','false');redesign.append('file',new File(['Updated uploaded notes explain evidence for decisions. '.repeat(30)],'updated-notes.txt',{type:'text/plain'}));
+  response=await fetch(origin+'/api/course-ai/design',{method:'POST',headers:{cookie:`ucc_render_session=${cookie('owner')}`,origin},body:redesign});payload=await response.json();assert.equal(response.status,202,JSON.stringify(payload));
+  let redesignJob;for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs?view=course-proposals');redesignJob=list.data.jobs.find(item=>item.id===payload.job.id);if(['completed','failed'].includes(redesignJob?.status))break;await new Promise(r=>setTimeout(r,100));}
+  assert.equal(redesignJob?.status,'completed',redesignJob?.error);assert.equal(redesignJob.targetCourseCode,'E2E-NATIVE');assert.equal(redesignJob.progress.total,1);
+  assert.match(JSON.parse(readFileSync(capture,'utf8')).input,/Updated uploaded notes explain evidence/);assert.match(redesignJob.proposal.sourceCoverage.extractionNote,/updated-notes\.txt/);
+  checks.push('Redesign accepts a selected saved section and uploaded notes without changing the course');
   assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
   checks.push('Saved agent requests are owner-only, share AI usage limits and never modify the course');
   console.log(JSON.stringify({passed:checks.length,checks,liveAi:'No. The provider was simulated.'}));

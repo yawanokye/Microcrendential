@@ -11,6 +11,7 @@ import { rejectCrossSiteMutation } from "@/lib/request-security";
 import { recordAudit } from "@/lib/audit";
 import { getRawDb } from "@/db/raw";
 import type { GenerateInput } from "@/lib/course-ai";
+import { approvedCourseOutline } from "@/lib/course-ai-sections";
 import { normalizeLibraryResource, type LibraryResource } from "@/lib/open-library-policy";
 
 const manualExtensions = new Set(["pdf", "ppt", "pptx", "docx", "txt", "md", "html", "htm", "rtf"]);
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
     const form = await request.formData();
     const requestedMode = field(form, "mode", 20) as CourseAiMode;
     const mode: CourseAiMode = ["idea", "manual", "media", "improve", "lesson"].includes(requestedMode) ? requestedMode : "idea";
+    const sectionedRedesign = mode === "improve" && field(form,"sectionedRedesign",10) === "true";
     const requestedProvider = field(form, "provider", 20) as CourseAiProvider;
     const provider: CourseAiProvider = ["auto", "openai", "vertex"].includes(requestedProvider) ? requestedProvider : "auto";
     const sectionCount = Math.min(12, Math.max(mode === "lesson" ? 1 : 2, Number(field(form, "sectionCount", 3)) || 6));
@@ -93,8 +95,44 @@ export async function POST(request: Request) {
     if (mode === "media") { const transcript = field(form, "transcript", 600_000); if (transcript) { sourceText = transcript; sourceTotalCharacters = transcript.length; sourceSpans = transcriptSpans(transcript); sourceNote = "Timestamp references come only from the supplied reviewed transcript. Media claims still require facilitator verification."; } }
     let brief: { audience: string; level: string; durationHours: number; goals: string; deliveryMode: string; awardType: string; teachingFocus?: TeachingFocus; learnerResources?: string; evidenceGoal?: string } | undefined;
     try { const b = JSON.parse(field(form,"brief",16000) || "{}"); brief = { audience:String(b.audience||"").slice(0,2000),level:String(b.level||"applied").slice(0,80),durationHours:Math.min(500,Math.max(1,Number(b.durationHours)||24)),goals:String(b.goals||"").slice(0,3000),deliveryMode:String(b.deliveryMode||"asynchronous").slice(0,80),awardType:String(b.awardType||"").slice(0,120),teachingFocus:normalizeTeachingFocus(b.teachingFocus),learnerResources:String(b.learnerResources||"").slice(0,1500),evidenceGoal:String(b.evidenceGoal||"").slice(0,2000) }; } catch { return Response.json({error:"The course brief is invalid."},{status:400}); }
+    if (sectionedRedesign) {
+      try {
+        const supplied = JSON.parse(field(form,"sourceSpans",12000) || "[]") as SourceSpan[];
+        if (!Array.isArray(supplied) || supplied.length > 13 || !supplied.every(span => typeof span.label === "string" && span.label.length <= 200 && Number.isSafeInteger(span.start) && Number.isSafeInteger(span.end) && span.start >= 0 && span.end > span.start && span.end <= sourceText.length)) throw new Error();
+        sourceSpans = supplied.map(({label,start,end}) => ({label,start,end}));
+      } catch { return Response.json({error:"The existing course source details are invalid. Reopen the course and try again."},{status:400}); }
+      sourceNote = "The existing course's stored lesson text was supplied, up to 20,000 characters per block. Attached files and external pages were not reread.";
+      if (file instanceof File) {
+        if (file.size > 25 * 1024 * 1024) return Response.json({error:"Additional course documents must be 25 MB or smaller."},{status:413});
+        const extension = file.name.toLowerCase().split(".").pop() || "";
+        if (!manualExtensions.has(extension)) return Response.json({error:"Use PDF, PPT/PPTX, DOCX, TXT, Markdown, HTML or RTF for additional course notes."},{status:415});
+        const buffer=Buffer.from(await file.arrayBuffer());
+        const mimeType=extension === "pdf" ? "application/pdf" : extension === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : extension === "ppt" ? "application/vnd.ms-powerpoint" : file.type || "application/octet-stream";
+        let extracted=await extractCourseSource(buffer,file.name,mimeType);
+        if (extracted.wordCount < 35 || extracted.text.length < 200) {
+          const scanned=await extractScannedDocumentWithAi(buffer,file.name,mimeType);
+          extracted={...scanned,spans:[],totalPages:undefined,extractionLimited:false};
+        }
+        const room=600_000-sourceText.length-2;
+        if (room <= 0) return Response.json({error:"Select fewer sections so there is room to include the additional document."},{status:400});
+        sourceTotalCharacters += extracted.text.length;
+        const offset=sourceText.length+2, added=extracted.text.slice(0,room);
+        sourceText += `\n\n${added}`;
+        const spans=extracted.spans.length ? extracted.spans : [{label:"Extracted text",start:0,end:added.length}];
+        sourceSpans.push(...spans.filter(span=>span.start<added.length).map(span=>({...span,label:`${file.name}: ${span.label}`.slice(0,200),start:offset+span.start,end:offset+Math.min(span.end,added.length)})));
+        sourceNote += ` Additional document: ${file.name}. ${extracted.note || "Text was extracted for this request."}${added.length < extracted.text.length ? " The document exceeded the source limit, so only part was included." : ""}`;
+      }
+    }
+    const input: GenerateInput = { mode,provider,sourceText,sourceTotalCharacters,sourceSpans,sourceNote,sectionCount,preferredTitle,preferredDiscipline,sourceFile,readingSource,media,targetMaterialId:field(form,"targetMaterialId",80),targetCourseCode:field(form,"targetCourseCode",80),stage:field(form,"stage",20)==="outline"?"outline":"lessons",brief:sectionedRedesign?undefined:brief,action:field(form,"action",1000),approvedOutline:field(form,"approvedOutline",24000) };
+    if (sectionedRedesign) {
+      if (!input.targetCourseCode) return Response.json({error:"Open a saved course before redesigning it."},{status:400});
+      input.generationStrategy = "sectioned";
+      input.resourceOptions = { videos: field(form,"findVideos",10) === "true", readings: field(form,"findReadings",10) === "true" };
+      try { input.sectionCount = approvedCourseOutline(input).design.sections.length; }
+      catch (error) { return Response.json({error:error instanceof Error?error.message:"The selected course outline is invalid."},{status:400}); }
+    }
     await recoverStaleAiJobs();
-    const id = queueCourseAi(account.profile.email,{ mode,provider,sourceText,sourceTotalCharacters,sourceSpans,sourceNote,sectionCount,preferredTitle,preferredDiscipline,sourceFile,readingSource,media,targetMaterialId:field(form,"targetMaterialId",80),targetCourseCode:field(form,"targetCourseCode",80),stage:field(form,"stage",20)==="outline"?"outline":"lessons",brief,action:field(form,"action",1000),approvedOutline:field(form,"approvedOutline",24000) });
+    const id = queueCourseAi(account.profile.email,input);
     after(()=>processWholeCourseAiJob(id));
     await recordAudit(account.profile.email,"course.ai_request_queued",{id,mode,sectionCount});
     return Response.json({job:{id,status:"queued"}},{status:202});
