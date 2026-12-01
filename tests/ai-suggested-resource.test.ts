@@ -16,10 +16,14 @@ test("selected open resources become optional, reviewable draft material in the 
   assert.equal(material?.alignmentConfirmed, false);
 });
 
-test("only recognised Archive video links are converted to an embedded player", () => {
+test("recognised Archive and YouTube video links become embedded players", () => {
   const video = suggestedResourceMaterial({ ...resource, type: "video", url: "https://archive.org/details/lesson-123" }, section, []);
   assert.equal(video?.url, "https://archive.org/embed/lesson-123");
   assert.equal(video?.externalUrl, "https://archive.org/details/lesson-123");
   assert.equal(video?.displayMode, "in_frame");
+  const youtube = suggestedResourceMaterial({ ...resource, type: "video", url: "https://www.youtube.com/watch?v=aircAruvnKk" }, section, []);
+  assert.equal(youtube?.url, "https://www.youtube-nocookie.com/embed/aircAruvnKk");
+  assert.equal(youtube?.displayMode, "in_frame");
+  assert.equal(suggestedResourceMaterial({ ...resource, url: "https://ocw.mit.edu/" }, section, []), null);
   assert.equal(suggestedResourceMaterial({ ...resource, url: "javascript:alert(1)" }, section, []), null);
 });

@@ -2,6 +2,8 @@ import { getRawDb } from "@/db/raw";
 import { generateCourseAiProposal, generateCourseAgentTurn, type CourseAiProposal, type GenerateInput } from "./course-ai";
 import { checkAiVerification } from "./course-ai-verification";
 import { approvedCourseOutline, inputForSection, combineSectionProposals } from "./course-ai-sections";
+import { discoverCourseSectionResources } from "./course-resource-discovery";
+import { searchLibrary } from "./open-library";
 export function ensureAiTables() {
   getRawDb().exec(`CREATE TABLE IF NOT EXISTS course_ai_jobs (
     id TEXT PRIMARY KEY, owner_email TEXT NOT NULL, input_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
@@ -12,6 +14,8 @@ export function ensureAiTables() {
   const columns = getRawDb().transaction(db => db.prepare("PRAGMA table_info(course_ai_jobs)").all()) as {name:string}[];
   if (!columns.some(c => c.name === "request_units")) getRawDb().exec("ALTER TABLE course_ai_jobs ADD COLUMN request_units INTEGER NOT NULL DEFAULT 1");
   getRawDb().exec(`CREATE TABLE IF NOT EXISTS course_ai_job_sections(job_id TEXT NOT NULL,section_index INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'queued',proposal_json TEXT,error TEXT,PRIMARY KEY(job_id,section_index));`);
+  const sectionColumns = getRawDb().transaction(db => db.prepare("PRAGMA table_info(course_ai_job_sections)").all()) as {name:string}[];
+  if (!sectionColumns.some(c => c.name === "phase")) getRawDb().exec("ALTER TABLE course_ai_job_sections ADD COLUMN phase TEXT NOT NULL DEFAULT 'queued'");
 }
 function savedDailyLimit(key: string): number | null {
   const configured=getRawDb().read(native=>native.prepare("SELECT setting_value FROM platform_settings WHERE setting_key=?").get(key)) as {setting_value:string}|undefined;
@@ -32,8 +36,8 @@ export function queueCourseAi(owner: string, input: GenerateInput, resumeFrom?: 
   return db.transaction(native => {
     const previous = resumeFrom ? native.prepare("SELECT status,input_json FROM course_ai_jobs WHERE id=? AND owner_email=?").get(resumeFrom, owner) as {status:string;input_json:string}|undefined : undefined;
     if (resumeFrom && (!previous || previous.status !== "failed" || previous.input_json !== JSON.stringify(input))) throw new Error("Only your unchanged failed request can resume saved sections.");
-    const completed = sections && resumeFrom ? native.prepare("SELECT section_index,proposal_json FROM course_ai_job_sections WHERE job_id=? AND status='completed'").all(resumeFrom) as {section_index:number;proposal_json:string}[] : [];
-    const units = sections ? Math.max(0, sections - completed.length) : 1;
+    const savedSections = sections && resumeFrom ? native.prepare("SELECT section_index,status,phase,proposal_json FROM course_ai_job_sections WHERE job_id=? AND proposal_json IS NOT NULL AND (status='completed' OR phase='resources')").all(resumeFrom) as {section_index:number;status:string;phase:string;proposal_json:string}[] : [];
+    const units = sections ? Math.max(0, sections - savedSections.length) : 1;
     const count = native.prepare("SELECT COALESCE(SUM(request_units),0) n FROM course_ai_jobs WHERE owner_email=? AND date(created_at)=date('now')").get(owner) as { n: number };
     if (units > 0 && limit !== null && count.n + units > limit) throw new Error(`This request needs ${units} AI calls and would exceed your daily AI limit. Continue manually or contact the administrator.`);
     const institutionCount=native.prepare("SELECT COALESCE(SUM(request_units),0) n FROM course_ai_jobs WHERE date(created_at)=date('now')").get() as {n:number};
@@ -42,7 +46,7 @@ export function queueCourseAi(owner: string, input: GenerateInput, resumeFrom?: 
     if (active.n >= 2) throw new Error("Two AI requests are already in progress. Wait for a result before starting another.");
     const id = crypto.randomUUID();
     native.prepare("INSERT INTO course_ai_jobs(id,owner_email,input_json,request_units) VALUES(?,?,?,?)").run(id,owner,JSON.stringify(input),units);
-    for (let index = 0; index < sections; index++) { const saved = completed.find(s => s.section_index === index); native.prepare("INSERT INTO course_ai_job_sections(job_id,section_index,status,proposal_json) VALUES(?,?,?,?)").run(id,index,saved ? "completed" : "queued",saved?.proposal_json || null); }
+    for (let index = 0; index < sections; index++) { const saved = savedSections.find(s => s.section_index === index); const done=saved?.status === "completed"; native.prepare("INSERT INTO course_ai_job_sections(job_id,section_index,status,phase,proposal_json) VALUES(?,?,?,?,?)").run(id,index,done ? "completed" : "queued",done ? "completed" : saved ? "resources" : "queued",saved?.proposal_json || null); }
     return id;
   });
 }
@@ -50,7 +54,7 @@ export async function processCourseAiJob(id: string) {
   ensureAiTables(); const db = getRawDb(), lease = crypto.randomUUID();
   const claimed = await db.prepare("UPDATE course_ai_jobs SET status='running',lease=?,started_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='queued'").bind(lease,id).run();
   if (!claimed.meta.changes) return;
-  const row = await db.prepare("SELECT input_json FROM course_ai_jobs WHERE id=? AND lease=?").bind(id,lease).first<{ input_json: string }>(); if (!row) return;
+  const row = await db.prepare("SELECT input_json,owner_email FROM course_ai_jobs WHERE id=? AND lease=?").bind(id,lease).first<{ input_json: string; owner_email: string }>(); if (!row) return;
   const input = JSON.parse(row.input_json) as GenerateInput;
   let sectionIndex: number | undefined;
   try {
@@ -58,16 +62,36 @@ export async function processCourseAiJob(id: string) {
       const turn = await generateCourseAgentTurn(input);
       await db.prepare("UPDATE course_ai_jobs SET status='completed',proposal_json=?,input_tokens=?,output_tokens=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease=? AND status='running'").bind(JSON.stringify(turn),turn.usage.inputTokens,turn.usage.outputTokens,id,lease).run();
     } else if (input.generationStrategy === "sectioned") {
-      const section = await db.prepare("SELECT section_index FROM course_ai_job_sections WHERE job_id=? AND status!='completed' ORDER BY section_index LIMIT 1").bind(id).first<{section_index:number}>();
+      const section = await db.prepare("SELECT section_index,phase,proposal_json FROM course_ai_job_sections WHERE job_id=? AND status!='completed' ORDER BY section_index LIMIT 1").bind(id).first<{section_index:number;phase:string;proposal_json:string|null}>();
       if (section) {
         sectionIndex = section.section_index;
-        await db.prepare("UPDATE course_ai_job_sections SET status='running',error=NULL WHERE job_id=? AND section_index=?").bind(id,sectionIndex).run();
-        const selected = inputForSection(input,sectionIndex), proposal = await generateCourseAiProposal(selected.input);
-        if (selected.weakMatch) proposal.warnings.push("Source relevance was weak for this section. Verify the content against the manual before applying it.");
-        // The section result and token usage commit together. A stale worker cannot replace a resumed result.
+        const reuseTeaching = section.phase === "resources" && Boolean(section.proposal_json);
+        await db.prepare("UPDATE course_ai_job_sections SET status='running',phase=?,error=NULL WHERE job_id=? AND section_index=?").bind(reuseTeaching ? "resources" : "teaching",id,sectionIndex).run();
+        let proposal: CourseAiProposal;
+        if (reuseTeaching) proposal = JSON.parse(section.proposal_json!) as CourseAiProposal;
+        else {
+          const selected = inputForSection(input,sectionIndex);
+          proposal = await generateCourseAiProposal(selected.input);
+          if (selected.weakMatch) proposal.warnings.push("Source relevance was weak for this section. Verify the content against the manual before applying it.");
+          // Save teaching and its usage before the external search, so a retry does not regenerate it.
+          const retained = db.transaction(native => { const current = native.prepare("SELECT id FROM course_ai_jobs WHERE id=? AND lease=? AND status='running'").get(id,lease); if (!current) return false;
+            native.prepare("UPDATE course_ai_job_sections SET phase='resources',proposal_json=? WHERE job_id=? AND section_index=?").run(JSON.stringify(proposal),id,sectionIndex!);
+            native.prepare("UPDATE course_ai_jobs SET input_tokens=input_tokens+?,output_tokens=output_tokens+?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease=?").run(proposal.usage?.inputTokens || 0,proposal.usage?.outputTokens || 0,id,lease);
+            return true;
+          });
+          if (!retained) return;
+        }
+        if (input.resourceOptions) {
+          if (input.resourceOptions.videos || input.resourceOptions.readings) {
+            const active = await db.prepare("UPDATE course_ai_job_sections SET phase='resources' WHERE job_id=? AND section_index=? AND EXISTS(SELECT 1 FROM course_ai_jobs WHERE id=? AND lease=? AND status='running')").bind(id,sectionIndex,id,lease).run();
+            if (!active.meta.changes) return;
+          }
+          await discoverCourseSectionResources(proposal, input.resourceOptions, (query, type) => searchLibrary({ email: row.owner_email, role: "facilitator" }, query, "", type), approvedCourseOutline(input).design.sections[sectionIndex]);
+        }
+        // A stale worker cannot replace a resumed result.
         db.transaction(native => { const current = native.prepare("SELECT id FROM course_ai_jobs WHERE id=? AND lease=? AND status='running'").get(id,lease); if (!current) return;
-          native.prepare("UPDATE course_ai_job_sections SET status='completed',proposal_json=?,error=NULL WHERE job_id=? AND section_index=?").run(JSON.stringify(proposal),id,sectionIndex!);
-          native.prepare("UPDATE course_ai_jobs SET input_tokens=input_tokens+?,output_tokens=output_tokens+?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease=?").run(proposal.usage?.inputTokens || 0,proposal.usage?.outputTokens || 0,id,lease);
+          native.prepare("UPDATE course_ai_job_sections SET status='completed',phase='completed',proposal_json=?,error=NULL WHERE job_id=? AND section_index=?").run(JSON.stringify(proposal),id,sectionIndex!);
+          native.prepare("UPDATE course_ai_jobs SET updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease=?").run(id,lease);
         });
       }
       const saved = await db.prepare("SELECT proposal_json,status FROM course_ai_job_sections WHERE job_id=? ORDER BY section_index").bind(id).all<{proposal_json:string;status:string}>();
@@ -89,6 +113,15 @@ export async function recoverStaleAiJobs() {
   ensureAiTables();
   // A lost process never silently spends money again. The owner chooses Retry.
   await getRawDb().prepare("UPDATE course_ai_jobs SET status='failed',error='The worker stopped before completing this request. Retry or continue manually.',updated_at=CURRENT_TIMESTAMP WHERE status='running' AND started_at<datetime('now','-10 minutes')").run();
+}
+
+/** Continue an approved course without depending on an open browser or repeated polling. */
+export async function processWholeCourseAiJob(id: string) {
+  for (let step = 0; step < 13; step++) {
+    await processCourseAiJob(id);
+    const state = await getRawDb().prepare("SELECT status FROM course_ai_jobs WHERE id=?").bind(id).first<{status:string}>();
+    if (state?.status !== "queued") return;
+  }
 }
 
 /** Process one previously authorised saved request per maintenance cycle. */

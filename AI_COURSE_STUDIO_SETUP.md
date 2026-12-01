@@ -20,6 +20,16 @@ The platform does not send every job to one model. It selects a model according 
 
 The course-review control lets the facilitator select the desired depth. Manual and synopsis workflows automatically use the balanced route. Provider output remains subject to the same structured validation and human approval rules.
 
+## Objective-led course design and resources
+
+The optional AI Course Design Agent separately uses `OPENAI_COURSE_MODEL` for its structured outline and section-generation requests. After the facilitator approves or edits the outcomes and outline, it saves each lesson, activity and question proposal, then optionally searches for specific videos and open readings for that section. Suggested links and the section progress are saved with the proposal. Existing course content is unchanged until the facilitator applies the proposal. A failed or missing search is shown for review; it never falls back to a generic collection homepage.
+
+Resource searches use the institution's existing library enablement and daily usage limits. Search terms include the section topic and generated query; the facilitator is told they are sent to external search providers. Results are ranked from their metadata and are not a verification of the content, licence, accessibility or availability. Facilitators should review original items and video transcripts before publication. The course editor provides actions to search again with different keywords and to remove or replace a suggested item.
+
+Automatic discovery searches the configured open educational video collection and open book/article catalogues. To include YouTube search results, an administrator can enable the YouTube Data API and set the server-only `YOUTUBE_API_KEY` in Render. The API is asked for individual, embeddable and syndicated videos. No YouTube key is needed for the open video collection. YouTube and library provider quotas still apply, and links can become unavailable or restricted after discovery.
+
+Generated notes are saved before external resource searches begin. If the service stops during search, the facilitator can resume the saved request without regenerating those notes. A source match or linked outcome is a suggestion and does not replace academic review.
+
 ## Render environment variables
 
 Set these only in the Render service environment. Never expose provider credentials through `NEXT_PUBLIC_*` variables.
@@ -52,7 +62,7 @@ On systems without GNU `base64`, use an equivalent single-line Base64 encoder. D
 - Provider credentials remain on the server.
 - AI output is validated against bounded structured schemas.
 - Generated HTML is produced through the platform's safe Markdown-to-HTML converter.
-- External-resource recommendations are search queries, not invented links. Facilitators must open and verify each result's relevance, licence, attribution and accessibility.
+- External-resource recommendations use real catalogue results rather than model-invented links. Facilitators must open and verify each result's relevance, licence, attribution and accessibility.
 - AI output never publishes a course. Facilitator review, learner preview and UCC academic approval remain mandatory.
 - Courses remain open for self-enrolment and free by default.
 

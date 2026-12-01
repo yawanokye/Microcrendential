@@ -1,4 +1,5 @@
 import { requireActiveProfile } from "@/lib/accounts";
+import { isSpecificResourceLink } from "@/lib/open-library-policy";
 
 type LearningResource = {
   type: "Watch" | "Read" | "Code";
@@ -79,5 +80,5 @@ export async function GET(request: Request) {
     } else errors.push("Internet Archive search unavailable");
   } catch { errors.push("Internet Archive search unavailable"); }
 
-  return Response.json({ resources, errors, youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}` });
+  return Response.json({ resources: resources.filter(resource => isSpecificResourceLink(resource.externalUrl)), errors, youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}` });
 }
