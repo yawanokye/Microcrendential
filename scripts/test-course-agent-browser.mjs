@@ -191,7 +191,7 @@ try {
   checks.push('The progress bar restores unsaved AI work after refresh, saves it, and opens the saved course for review');
   await showEditor();await page.setViewportSize({width:390,height:844});await checkFeeNotice();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));assert.deepEqual(errors,[]);checks.push('Fee information is readable and agent controls fit without horizontal overflow on a phone');
   await page.setViewportSize({width:1280,height:900});await workspace.getByRole('button',{name:/Saved courses/}).click();
-  const redesignCourse=page.locator('.course-portfolio article').filter({hasText:'Procurement evidence and responsible decisions'});await redesignCourse.getByRole('button',{name:'Redesign with AI'}).click();
+  const redesignCourse=page.locator('.course-portfolio article').filter({hasText:existingCode});await redesignCourse.getByRole('button',{name:'Redesign with AI'}).click();
   const redesign=page.locator('.course-redesign-form');await redesign.getByRole('heading',{name:'Redesign the open course'}).waitFor();
   assert.match(await redesign.innerText(),/Procurement evidence and responsible decisions/);assert.equal(await redesign.getByLabel('Find specific videos').isChecked(),true);
   await redesign.getByLabel('Find specific open readings').uncheck();await redesign.getByLabel(/Additional module, notes or slides/).setInputFiles({name:'updated-notes.txt',mimeType:'text/plain',buffer:Buffer.from('New teaching notes')});
