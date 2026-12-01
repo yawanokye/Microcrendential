@@ -19,11 +19,12 @@ try {
   let ready=false;for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health/live')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert.ok(ready);
   browser=await playwright.chromium.launch({headless:true,executablePath:process.env.TEST_CHROMIUM_EXECUTABLE||playwright.chromium.executablePath(),args:process.env.TEST_CHROMIUM_EXECUTABLE?['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']:[]});
   const context=await browser.newContext({viewport:{width:1280,height:900}});await context.addCookies([{name:'ucc_render_session',value:cookie('owner'),url:origin}]);const page=await context.newPage();page.on('pageerror',error=>{errors.push(error.message);console.error('Browser page error:',error.stack||error.message);});page.on('dialog',dialog=>void dialog.accept());
-  let agentRequest,readingRequest,notesRequest,developRequest,showSavedResources=true;
+  let agentRequest,readingRequest,notesRequest,developRequest,redesignRequest,showSavedResources=true;
   await page.route('**/api/course-ai/design',async route=>{
     const request=route.request();
     if(request.method()==='GET')return route.fulfill({json:{available:true,providers:[{id:'openai',label:'Simulated',configured:true,model:'test'}]}});
     const form=await new Response(request.postDataBuffer(),{headers:{'content-type':request.headers()['content-type']}}).formData();
+    if(form.get('sectionedRedesign')==='true'){redesignRequest={target:String(form.get('targetCourseCode')),outline:JSON.parse(String(form.get('approvedOutline'))),source:String(form.get('sourceText')),videos:form.get('findVideos'),readings:form.get('findReadings'),file:form.get('file')?.name};return route.fulfill({status:400,json:{error:'Simulated redesign request received.'}});}
     if(form.get('action')==='Develop full teaching notes'){notesRequest={target:String(form.get('targetMaterialId')),course:String(form.get('targetCourseCode')),source:JSON.parse(String(form.get('sourceText')))};return route.fulfill({status:202,json:{job:{id:'browser-notes',status:'queued'}}});}
     if(form.get('readingSource')){readingRequest={source:JSON.parse(String(form.get('readingSource'))),confirmed:form.get('sourceReuseConfirmed'),target:String(form.get('targetMaterialId')),course:String(form.get('targetCourseCode'))};return route.fulfill({status:202,json:{job:{id:'browser-reading',status:'queued'}}});}
     return route.fulfill({status:202,json:{job:{id:'simulated-outline',status:'queued'}}});
@@ -189,6 +190,15 @@ try {
   await page.waitForFunction(title=>document.querySelector('.studio-command-bar h2')?.textContent === title,existingTitle);assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);
   checks.push('The progress bar restores unsaved AI work after refresh, saves it, and opens the saved course for review');
   await showEditor();await page.setViewportSize({width:390,height:844});await checkFeeNotice();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));assert.deepEqual(errors,[]);checks.push('Fee information is readable and agent controls fit without horizontal overflow on a phone');
+  await page.setViewportSize({width:1280,height:900});await workspace.getByRole('button',{name:/Saved courses/}).click();
+  const redesignCourse=page.locator('.course-portfolio article').filter({hasText:existingCode});await redesignCourse.getByRole('button',{name:'Redesign with AI'}).click();
+  const redesign=page.locator('.course-redesign-form');await redesign.getByRole('heading',{name:'Redesign the open course'}).waitFor();
+  assert.match(await redesign.innerText(),/Procurement evidence and responsible decisions/);assert.equal(await redesign.getByLabel('Find specific videos').isChecked(),true);
+  await redesign.getByLabel('Find specific open readings').uncheck();await redesign.getByLabel(/Additional module, notes or slides/).setInputFiles({name:'updated-notes.txt',mimeType:'text/plain',buffer:Buffer.from('New teaching notes')});
+  await redesign.getByRole('button',{name:'Develop redesign for review'}).click();await page.getByText('Simulated redesign request received.').waitFor();
+  assert.equal(redesignRequest.target,existingCode);assert.equal(redesignRequest.videos,'true');assert.equal(redesignRequest.readings,'false');assert.equal(redesignRequest.file,'updated-notes.txt');assert.ok(redesignRequest.outline.design.sections.length>0);assert.doesNotMatch(redesignRequest.source,/correctAnswer/);
+  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));assert.deepEqual(errors,[]);
+  checks.push('A saved course opens in redesign with selectable sections, resources and additional notes on desktop and mobile');
   const adminContext=await browser.newContext({viewport:{width:1280,height:900}});await adminContext.addCookies([{name:'ucc_render_session',value:cookie('admin'),url:origin}]);const adminPage=await adminContext.newPage();adminPage.on('pageerror',error=>errors.push(error.message));
   await adminPage.goto(origin+'/?portal=admin&view=course_admin');let limits=adminPage.locator('.ai-authoring-administration');await limits.locator('summary').click();
   let inputs=limits.locator('input[type=number]');assert.equal(await inputs.nth(0).inputValue(),'');assert.equal(await inputs.nth(1).inputValue(),'');

@@ -1,6 +1,7 @@
 "use client";
 
 import { AiCourseDesigner, type AiAgentResumeRequest, type AiStudioReviewRequest, type CourseAiMeta } from "@/components/ai-course-designer";
+import { assertRedesignOutline, assertRedesignTarget } from "@/lib/course-redesign";
 import { AiStudioHome, type SavedCourseAiJob } from "@/components/ai-studio-home";
 import { readAiJourney, type AiJourney, type AiJourneyEvent, type AiNext } from "@/lib/ai-design-progress";
 import { CorporateAssessmentSettings } from "@/components/corporate-assessment-settings";
@@ -1721,6 +1722,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   const [courseFilter, setCourseFilter] = useState<"attention" | "all" | "review" | "active">("attention");
   const [authoringMethod, setAuthoringMethod] = useState<"manual" | "ai">("manual");
   const [aiReviewRequest, setAiReviewRequest] = useState<AiStudioReviewRequest | null>(null);
+  const [redesignRequest, setRedesignRequest] = useState(0);
   const [aiBackupBusy, setAiBackupBusy] = useState(false);
   const [aiRecoveryRefresh, setAiRecoveryRefresh] = useState(0);
   const [aiApplied, setAiApplied] = useState<{ blocks: number; activities: number; questions: number; saved: boolean } | null>(null);
@@ -1919,6 +1921,11 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   };
   const undoStudioChange = () => { const previous=studioUndo.at(-1);if(!previous)return;restoreSnapshot(previous.snapshot);setDraftId(previous.draftId);setRevisionId(previous.revisionId);setDraftVersion(previous.version);setDraftStatus(previous.status);setStudioUndo(items=>items.slice(0,-1));setAiApplied(null);setAiEditorReady(false);setAiJourney(current=>current?.phase==="applied"?{...current,phase:"lessons"}:current);toast.success("Previous studio state restored. Save the draft when ready."); };
   const applyAiProposal = async (draft:CourseAiProposal["draft"],meta:CourseAiMeta,saveAfterApply = false) => {
+    if (meta.targetCourseCode) {
+      assertRedesignTarget(meta.targetCourseCode, courseCode);
+      assertRedesignOutline(draft.design, design);
+      if ((draftStatus === "active" && !revisionId) || draftStatus === "pending_review") throw new Error("Open an editable draft or controlled revision before applying this redesign.");
+    }
     if (saveAfterApply && draftStatus === "active" && !revisionId) throw new Error("Open a controlled revision before saving changes to an active course.");
     const current=studioSnapshot();
     const preserve=meta.mode==="improve"||hasExistingStudioWork(current as unknown as Record<string,unknown>,Boolean(draftId||revisionId));
@@ -2598,6 +2605,37 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
       if(area === "agent")document.getElementById("course-agent-message")?.focus({preventScroll:true});
     });
   };
+  const startCourseRedesign = (courseId: number | null, openRevisionId: number | null, title: string) => {
+    setAiJourney({phase:"brief",mode:"improve",separate:false,courseId,revisionId:openRevisionId,title});
+    setAiEditorReady(true);setRedesignRequest(value=>value+1);openAiArea("brief");
+  };
+  const reviewSavedAiProposal = async (job: SavedCourseAiJob) => {
+    const target = job.proposal?.targetCourseCode;
+    if (target && (!draftId || target.trim().toUpperCase() !== courseCode.trim().toUpperCase())) {
+      const course = drafts.find(item => item.code.trim().toUpperCase() === target.trim().toUpperCase());
+      if (!course) { toast.error(`Open ${target} from Saved courses before reviewing its redesign.`); return; }
+      if (course.status === "active" || course.status === "pending_review") {
+        setWorkspaceView("courses");setCourseFilter(course.status === "active" ? "active" : "review");
+        toast.info(course.status === "active" ? "Open a controlled revision before reviewing this redesign." : "This course is awaiting academic review and cannot be edited yet.");return;
+      }
+      setAiBackupBusy(true);
+      try { await preserveWorkingCopy(); await loadDraft(course); }
+      catch (error) { toast.error(error instanceof Error ? error.message : "The working copy could not be saved. The editor was not changed.");return; }
+      finally { setAiBackupBusy(false); }
+      setAiJourney({phase:"lessons",mode:"improve",separate:false,courseId:course.id,revisionId:null,title:course.title,jobId:job.id,outlineApproved:true});
+    } else {
+      if (target && ((draftStatus === "active" && !revisionId) || draftStatus === "pending_review")) { toast.info("Open an editable draft or controlled revision before reviewing this redesign.");return; }
+      setAiJourney({phase:job.proposal?.stage === "outline"?"outline":"lessons",separate:!hasExistingStudioWork(studioSnapshot() as unknown as Record<string,unknown>,Boolean(draftId||revisionId)),courseId:draftId,revisionId});
+    }
+    setAiEditorReady(true);setAuthoringMethod("ai");reviewAiJob(job);
+  };
+  const openSavedCourseForRedesign = async (course: StudioDraft) => {
+    if (aiBackupBusy || saving) return;
+    setAiBackupBusy(true);
+    try { await preserveWorkingCopy(); await loadDraft(course); startCourseRedesign(course.id,null,course.title); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "The working copy could not be saved. The editor was not changed."); }
+    finally { setAiBackupBusy(false); }
+  };
   const restoreWorkingCopy = async (value: Record<string,unknown>) => {
     if (aiBackupBusy) return;
     setAiBackupBusy(true);
@@ -2689,7 +2727,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     <section className="authoring-main page-panel">
       <section className="studio-command-bar">
         <div><p className="eyebrow">CURRENT COURSE</p><h2>{courseTitle || "New microcredential"}</h2><p>{courseCode || "Course code not set"} · Version {draftVersion}</p></div>
-        <div className="studio-command-actions"><span className={`draft-state ${draftStatus}`}>{draftStatus.replaceAll("_", " ")}</span><button className="secondary-action" onClick={() => setLearnerPreviewOpen(true)}><Eye /> Preview as student</button>{draftStatus === "active" && draftId && !revisionId && <button className="secondary-action" onClick={() => { const current = drafts.find((item) => item.id === draftId); if (current) void openControlledRevision(current); }}><Pencil /> Controlled revision</button>}{draftStatus === "active" && draftId && !revisionId && <button className="unpublish-course command-unpublish" onClick={() => { const current = drafts.find((item) => item.id === draftId); if (current) void unpublishForRevision(current); }}><RotateCcw /> Unpublish for revision</button>}<button className="dialog-primary" disabled={saving || (draftStatus === "active" && !revisionId)} onClick={() => void saveCourse("draft")}><FileCheck2 /> {saving ? "Saving…" : revisionId ? "Save revision" : "Save draft"}</button></div>
+        <div className="studio-command-actions"><span className={`draft-state ${draftStatus}`}>{draftStatus.replaceAll("_", " ")}</span><button className="secondary-action" onClick={() => setLearnerPreviewOpen(true)}><Eye /> Preview as student</button>{workspaceView === "editor" && (draftId || revisionId) && draftStatus !== "active" && draftStatus !== "pending_review" && <button type="button" className="secondary-action" onClick={() => startCourseRedesign(draftId,revisionId,courseTitle)}><Sparkles /> Redesign with AI</button>}{draftStatus === "active" && draftId && !revisionId && <button className="secondary-action" onClick={() => { const current = drafts.find((item) => item.id === draftId); if (current) void openControlledRevision(current); }}><Pencil /> Controlled revision</button>}{draftStatus === "active" && draftId && !revisionId && <button className="unpublish-course command-unpublish" onClick={() => { const current = drafts.find((item) => item.id === draftId); if (current) void unpublishForRevision(current); }}><RotateCcw /> Unpublish for revision</button>}<button className="dialog-primary" disabled={saving || (draftStatus === "active" && !revisionId)} onClick={() => void saveCourse("draft")}><FileCheck2 /> {saving ? "Saving…" : revisionId ? "Save revision" : "Save draft"}</button></div>
       </section>
 
       <nav className="studio-workspace-tabs" aria-label="Facilitator workspace">
@@ -2715,13 +2753,13 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
       </section>}
 
       <div className="studio-view-panel" hidden={workspaceView !== "create"}>
-      <AiStudioHome journey={aiJourney} editorReady={journeyEditorReady} onNext={(next,job) => void nextAiStep(next,job)} onStartNew={() => void startSeparateAiCourse()} onOpenAgent={() => {setAiJourney({phase:"describe",separate:!hasExistingStudioWork(studioSnapshot() as unknown as Record<string,unknown>,Boolean(draftId||revisionId)),courseId:draftId,revisionId,title:courseTitle});setAiEditorReady(true);openAiArea();}} onOpenRequests={() => openAiArea("requests")} onReview={(job,separate) => {if(separate) void startSeparateAiCourse(job);else {setAiJourney({phase:job.proposal?.stage === "outline"?"outline":"lessons",separate:!hasExistingStudioWork(studioSnapshot() as unknown as Record<string,unknown>,Boolean(draftId||revisionId)),courseId:draftId,revisionId});setAiEditorReady(true);setAuthoringMethod("ai");reviewAiJob(job);}}} onRestore={value => void restoreWorkingCopy(value)} backupBusy={aiBackupBusy||saving} refreshToken={aiRecoveryRefresh} />
+      <AiStudioHome journey={aiJourney} editorReady={journeyEditorReady} onNext={(next,job) => void nextAiStep(next,job)} onStartNew={() => void startSeparateAiCourse()} onOpenAgent={() => {setAiJourney({phase:"describe",separate:!hasExistingStudioWork(studioSnapshot() as unknown as Record<string,unknown>,Boolean(draftId||revisionId)),courseId:draftId,revisionId,title:courseTitle});setAiEditorReady(true);openAiArea();}} onOpenRequests={() => openAiArea("requests")} onReview={(job,separate) => {if(separate) void startSeparateAiCourse(job);else void reviewSavedAiProposal(job);}} onRestore={value => void restoreWorkingCopy(value)} backupBusy={aiBackupBusy||saving} refreshToken={aiRecoveryRefresh} />
       </div>
 
       <section className={`course-portfolio compact ${portfolioOpen ? "open" : ""}`} hidden={workspaceView !== "courses"}>
         <header><div><p className="eyebrow">SAVED COURSES</p><h3>Review your courses</h3><p>Choose a course to see its current status and continue editing.</p></div><div className="portfolio-header-actions"><button className="portfolio-new" disabled={aiBackupBusy || saving} onClick={() => void startManualCourse()}><BookOpen /> New course</button><button className="portfolio-toggle" type="button" aria-expanded={portfolioOpen} onClick={() => setPortfolioOpen(open => !open)}>{portfolioOpen ? "Hide courses" : `Open courses (${drafts.length})`} <ChevronDown /></button></div></header>
         {portfolioOpen && <><nav className="studio-course-filters" aria-label="Filter saved courses"><button type="button" aria-pressed={courseFilter === "attention"} onClick={() => setCourseFilter("attention")}>Needs attention ({coursesNeedingAttention})</button><button type="button" aria-pressed={courseFilter === "all"} onClick={() => setCourseFilter("all")}>All courses ({drafts.length})</button><button type="button" aria-pressed={courseFilter === "review"} onClick={() => setCourseFilter("review")}>Awaiting review</button><button type="button" aria-pressed={courseFilter === "active"} onClick={() => setCourseFilter("active")}>Published</button></nav>
-        {loadingDrafts ? <div className="empty-state">Loading course versions…</div> : <div>{visibleCourseItems.map(({course,missing,needsAttention}) => <article key={course.id} className={`${draftId === course.id ? "selected" : ""} clickable-course-card`}><span className={`portfolio-status ${course.status}`}>{course.status.replaceAll("_", " ")}</span><div><b>{course.title}</b><small>{course.code} · version {course.versionNumber} · {course.updatedAt ? new Date(course.updatedAt).toLocaleDateString() : "recently updated"}</small>{needsAttention ? <p className="course-attention">{course.status === "rejected" ? "Returned for revision. " : ""}{missing.length ? `${missing.length} quality ${missing.length === 1 ? "check needs" : "checks need"} attention: ${missing.slice(0,2).join(", ")}${missing.length > 2 ? ` and ${missing.length - 2} more` : ""}.` : course.status === "rejected" ? "Review the feedback before resubmitting." : "No quality checks are outstanding. Review all stages before submission."}</p> : course.status === "draft" ? <small>No quality checks are outstanding. Open the course to review all stages.</small> : <small className="course-open-hint">{course.status === "pending_review" ? "Awaiting academic review" : course.status === "active" ? "Published course" : "Open in Course Studio"}</small>}</div><div className="portfolio-actions"><button type="button" disabled={aiBackupBusy || saving} onClick={() => void openSavedCourseForReview(course)}>{course.status === "active" ? "Load six stages" : "Review and continue"}</button>{course.status === "active" && <button type="button" disabled={aiBackupBusy || saving} onClick={() => void openSavedRevision(course)}>Controlled revision</button>}{course.status === "active" && <button type="button" className="unpublish-course" onClick={() => void unpublishForRevision(course)}>Unpublish for revision</button>}</div>{course.reviewComment && <p className="review-feedback"><MessageSquareText /> <span><b>{course.status === "rejected" ? "Changes requested" : "Review note"}</b>{course.reviewComment}</span></p>}</article>)}{visibleCourseItems.length === 0 && <div className="empty-state">{courseFilter === "attention" ? "No saved drafts currently need attention. Choose All courses to see the rest." : "No courses match this view."}</div>}</div>}</>}
+        {loadingDrafts ? <div className="empty-state">Loading course versions…</div> : <div>{visibleCourseItems.map(({course,missing,needsAttention}) => <article key={course.id} className={`${draftId === course.id ? "selected" : ""} clickable-course-card`}><span className={`portfolio-status ${course.status}`}>{course.status.replaceAll("_", " ")}</span><div><b>{course.title}</b><small>{course.code} · version {course.versionNumber} · {course.updatedAt ? new Date(course.updatedAt).toLocaleDateString() : "recently updated"}</small>{needsAttention ? <p className="course-attention">{course.status === "rejected" ? "Returned for revision. " : ""}{missing.length ? `${missing.length} quality ${missing.length === 1 ? "check needs" : "checks need"} attention: ${missing.slice(0,2).join(", ")}${missing.length > 2 ? ` and ${missing.length - 2} more` : ""}.` : course.status === "rejected" ? "Review the feedback before resubmitting." : "No quality checks are outstanding. Review all stages before submission."}</p> : course.status === "draft" ? <small>No quality checks are outstanding. Open the course to review all stages.</small> : <small className="course-open-hint">{course.status === "pending_review" ? "Awaiting academic review" : course.status === "active" ? "Published course" : "Open in Course Studio"}</small>}</div><div className="portfolio-actions"><button type="button" disabled={aiBackupBusy || saving} onClick={() => void openSavedCourseForReview(course)}>{course.status === "active" ? "Load six stages" : "Review and continue"}</button>{(course.status === "draft" || course.status === "rejected") && <button type="button" disabled={aiBackupBusy || saving} onClick={() => void openSavedCourseForRedesign(course)}>Redesign with AI</button>}{course.status === "active" && <button type="button" disabled={aiBackupBusy || saving} onClick={() => void openSavedRevision(course)}>Controlled revision</button>}{course.status === "active" && <button type="button" className="unpublish-course" onClick={() => void unpublishForRevision(course)}>Unpublish for revision</button>}</div>{course.reviewComment && <p className="review-feedback"><MessageSquareText /> <span><b>{course.status === "rejected" ? "Changes requested" : "Review note"}</b>{course.reviewComment}</span></p>}</article>)}{visibleCourseItems.length === 0 && <div className="empty-state">{courseFilter === "attention" ? "No saved drafts currently need attention. Choose All courses to see the rest." : "No courses match this view."}</div>}</div>}</>}
       </section>
 
       <div className="studio-view-panel" hidden={workspaceView !== "create"}>
@@ -2733,7 +2771,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
         </div>
       </section>
 
-      {authoringMethod === "ai" ? <AiCourseDesigner currentDraft={studioSnapshot() as unknown as Record<string,unknown>} hasSavedCourse={Boolean(draftId||revisionId)} canSaveDraft={draftStatus !== "active" || Boolean(revisionId)} reviewRequest={aiReviewRequest} onReviewOpened={() => setAiReviewRequest(null)} agentResume={aiAgentResume} onAgentResumed={() => setAiAgentResume(null)} onJourney={updateAiJourney} onApprove={applyAiProposal} onUseManual={() => setAuthoringMethod("manual")} onFindResources={() => {setWorkspaceView("editor");setStep("content");requestAnimationFrame(() => document.getElementById("lesson-resource-title")?.scrollIntoView({behavior:"smooth",block:"start"}));}} /> : <section className="manual-import-card">
+      {authoringMethod === "ai" ? <AiCourseDesigner currentDraft={studioSnapshot() as unknown as Record<string,unknown>} hasSavedCourse={Boolean(draftId||revisionId)} canSaveDraft={(draftStatus !== "active" || Boolean(revisionId)) && draftStatus !== "pending_review"} redesignRequest={redesignRequest} reviewRequest={aiReviewRequest} onReviewOpened={() => setAiReviewRequest(null)} agentResume={aiAgentResume} onAgentResumed={() => setAiAgentResume(null)} onJourney={updateAiJourney} onApprove={applyAiProposal} onUseManual={() => setAuthoringMethod("manual")} onFindResources={() => {setWorkspaceView("editor");setStep("content");requestAnimationFrame(() => document.getElementById("lesson-resource-title")?.scrollIntoView({behavior:"smooth",block:"start"}));}} /> : <section className="manual-import-card">
         <div className="manual-import-icon"><Pencil /></div>
         <div><p className="eyebrow">MANUAL DESIGN OR IMPORT</p><h2>Build every stage yourself or extract an editable starting draft</h2><p>Use the blank guided Studio for full manual control, or import PDF, PowerPoint, DOCX, TXT, Markdown, HTML or RTF. Searchable files use local extraction first; scanned/image-based PDF or slide content falls back to AI document extraction so the result is still editable.</p><div className="manual-import-notes"><span><CheckCircle2 /> All six design stages</span><span><CheckCircle2 /> Self-enrolment and free by default</span><span><ShieldCheck /> Facilitator review remains compulsory</span></div></div>
         <div className="manual-import-actions"><button className="secondary-action" type="button" onClick={() => void startManualCourse()}><BookOpen /> Start a blank guided course</button><label><Upload /><b>{manualFile?.name ?? "Or choose a course manual"}</b><small>Supported document formats · maximum 25 MB</small><input type="file" accept=".pdf,.ppt,.pptx,.docx,.txt,.md,.html,.htm,.rtf" onChange={(event) => { setManualFile(event.target.files?.[0] ?? null); setManualImportInfo(""); }} /></label><button className="dialog-primary" disabled={!manualFile || importingManual} onClick={() => void createCourseFromManual()}>{importingManual ? "Extracting all course stages…" : "Import & extract"}</button></div>

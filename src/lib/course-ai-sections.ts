@@ -5,7 +5,8 @@ export function approvedCourseOutline(input: GenerateInput): { title: string; de
   let raw: { title?: string; description?: string; discipline?: string; design?: CourseDesign };
   try { raw = JSON.parse(input.approvedOutline || ""); } catch { throw new Error("Approve a valid course outline before developing sections."); }
   if (!raw.title?.trim() || !Array.isArray(raw.design?.sections) || raw.design.sections.length < 1 || raw.design.sections.length > 12 || !raw.design.sections.every(s => s.id && s.title?.trim()) || new Set(raw.design.sections.map(s => s.id)).size !== raw.design.sections.length) throw new Error("The approved outline needs 1–12 distinct sections with titles.");
-  if (!Array.isArray(raw.design.outcomes) || raw.design.outcomes.length < 2 || raw.design.outcomes.length > 8 || !raw.design.outcomes.every(o => o.id && o.statement?.trim()) || new Set(raw.design.outcomes.map(o => o.id)).size !== raw.design.outcomes.length) throw new Error("Confirm 2–8 distinct learning outcomes in the outline.");
+  const minimumOutcomes = input.mode === "improve" ? 1 : 2;
+  if (!Array.isArray(raw.design.outcomes) || raw.design.outcomes.length < minimumOutcomes || raw.design.outcomes.length > 8 || !raw.design.outcomes.every(o => o.id && o.statement?.trim()) || new Set(raw.design.outcomes.map(o => o.id)).size !== raw.design.outcomes.length) throw new Error(`Confirm ${minimumOutcomes}–8 distinct learning outcomes in the outline.`);
   return { title: raw.title.slice(0, 240), description: typeof raw.description === "string" ? raw.description.slice(0, 5000) : undefined, discipline: typeof raw.discipline === "string" ? raw.discipline.slice(0, 160) : undefined, design: normalizeCourseDesign(raw.design) };
 }
 export function inputForSection(input: GenerateInput, index: number) {

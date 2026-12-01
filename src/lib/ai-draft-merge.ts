@@ -25,14 +25,16 @@ export function mergeAiDraft(current: StudioAiSnapshot, proposal: CourseAiPropos
   // Link by exact outcome meaning only. Never use list position to infer alignment.
   const outcomeMap = new Map<string,string>();
   for (const o of proposal.design.outcomes) {
-    const existing = result.design.outcomes.find(e => e.statement.trim().toLowerCase() === o.statement.trim().toLowerCase());
+    const sameStatement = (e: typeof o) => e.statement.trim().toLowerCase() === o.statement.trim().toLowerCase();
+    const existing = result.design.outcomes.find(e => e.id === o.id && sameStatement(e)) || result.design.outcomes.find(sameStatement);
     const id = existing?.id || `${prefix}${o.id}`;
     outcomeMap.set(o.id, id);
     if (!existing) result.design.outcomes.push({ ...o, id });
   }
   const sectionMap = new Map<string,string>();
   for (const s of proposal.design.sections) {
-    const existing = result.design.sections.find(e => e.title.trim().toLowerCase() === s.title.trim().toLowerCase());
+    const sameTitle = (e: typeof s) => e.title.trim().toLowerCase() === s.title.trim().toLowerCase();
+    const existing = result.design.sections.find(e => e.id === s.id && sameTitle(e)) || result.design.sections.find(sameTitle);
     const id = existing?.id || `${prefix}${s.id}`;
     sectionMap.set(s.id, id);
     if (!existing) result.design.sections.push({ ...s, id });
