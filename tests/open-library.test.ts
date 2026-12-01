@@ -36,7 +36,7 @@ test('Video discovery includes declared open videos outside selected collections
     {identifier:'private',title:'Online facilitation',licenseurl:'https://example.com/licence'},
     {identifier:'../evil',title:'Online facilitation',licenseurl:'https://creativecommons.org/licenses/by/4.0/'}
   ]}},'online facilitation');
-  assert.deepEqual(videos.map(v=>v.id),['archive:lesson','archive:other']);
+  assert.deepEqual(videos.map(v=>v.id),['archive:lesson']);
   assert.equal(videos[0].url,'https://archive.org/details/lesson');
   assert.doesNotMatch(archiveVideoUrl('online facilitation','').searchParams.get('q')||'',/collection:/);
 });

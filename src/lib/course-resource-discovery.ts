@@ -22,7 +22,7 @@ export function rankLessonResources(resources: LibraryResource[], topic: string,
     const text = `${resource.title} ${resource.subject} ${resource.abstract}`;
     const score = matchingTerms(words, text);
     const required = words.length > 2 ? 2 : words.length ? 1 : 0;
-    return score >= required ? [{ resource, score }] : [];
+    return score >= required && (!words.length || matchingTerms(words, resource.title)) ? [{ resource, score }] : [];
   }).sort((a, b) => b.score - a.score).map(item => item.resource);
 }
 

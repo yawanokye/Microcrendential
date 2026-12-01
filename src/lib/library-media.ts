@@ -9,8 +9,9 @@ export function archiveVideos(body:{response?:{docs?:Record<string,unknown>[]}},
     if(!licence||!/^[-a-zA-Z0-9_.]+$/.test(String(d.identifier))||typeof d.title!=='string'||!d.title.trim())return[];
     const description=(Array.isArray(d.description)?d.description.join(' '):String(d.description||'')).replace(/<[^>]*>/g,' ').slice(0,4000);
     const resource=normalizeLibraryResource({id:'archive:'+d.identifier,title:d.title,url:'https://archive.org/details/'+d.identifier,authors:Array.isArray(d.creator)?d.creator:d.creator?[d.creator]:[],year:d.year,type:'video',source:'Internet Archive',license:licence.replace(/^http:/,'https:'),abstract:description});
-    if(!matchesResourceTopic(query,`${resource.title} ${resource.abstract}`))return[];
-    const score=matchingTerms(words,resource.title)*3+matchingTerms(words,resource.abstract);
+    const titleMatches=matchingTerms(words,resource.title);
+    if((words.length&&!titleMatches)||!matchesResourceTopic(query,`${resource.title} ${resource.abstract}`))return[];
+    const score=titleMatches*3+matchingTerms(words,resource.abstract);
     return [{resource,score}];
   }).sort((a,b)=>b.score-a.score).map(item=>item.resource);
 }
@@ -21,7 +22,8 @@ export function openLibraryBooks(body:{docs?:Record<string,unknown>[]},query='')
   const key=String(d.key||'').replace(/^\/?works\//,'');
   if(d.ebook_access!=='public'||!/^OL\d+W$/.test(key)||typeof d.title!=='string'||!d.title.trim())return[];
   const subjects=Array.isArray(d.subject)?d.subject.slice(0,50).join(' '):'';
-  if(!matchesResourceTopic(query,`${d.title} ${subjects}`))return[];
+  const words=relevanceTerms(query);
+  if((words.length&&!matchingTerms(words,d.title))||!matchesResourceTopic(query,`${d.title} ${subjects}`))return[];
   return [normalizeLibraryResource({id:'openlibrary:'+key,title:d.title,url:'https://openlibrary.org/works/'+key,authors:Array.isArray(d.author_name)?d.author_name:[],year:d.first_publish_year,type:'book',source:'Open Library',license:'Publicly readable according to Open Library; check reuse rights',subject:Array.isArray(d.subject)?d.subject.slice(0,5).join(', '):''})];
 });}
 export function openLibraryBookUrl(query:string,year:string,page:number){const url=new URL('https://openlibrary.org/search.json');const words=query.match(/[\p{L}\p{N}]+/gu)||[];url.searchParams.set('q',words.map(w=>'"'+w+'"').join(' ')+' ebook_access:public'+(year?' first_publish_year:'+year:''));url.searchParams.set('fields','key,title,author_name,first_publish_year,ebook_access,subject');url.searchParams.set('limit','12');url.searchParams.set('page',String(page));return url;}
