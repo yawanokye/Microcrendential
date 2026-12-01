@@ -4,6 +4,7 @@ import { discoverCourseSectionResources, rankLessonResources } from "../src/lib/
 import { isSpecificResourceLink, type LibraryResource } from "../src/lib/open-library-policy";
 import { youtubeVideoUrl, youtubeVideos } from "../src/lib/library-media";
 import { normalizePlan, type GenerateInput, type RawPlan } from "../src/lib/course-ai";
+import { isBookCataloguePage } from "../src/lib/lesson-resources";
 
 const request: GenerateInput = { mode: "idea", stage: "lessons", provider: "openai", sourceText: "Procurement course", sectionCount: 1 };
 const raw = {
@@ -77,4 +78,11 @@ test("YouTube discovery asks for embeddable videos and accepts only actual video
   const results = youtubeVideos({ items: [{ id: { videoId: "aircAruvnKk" }, snippet: { title: "A real video", channelTitle: "Educator", publishedAt: "2024-01-01" } }, { id: { videoId: "not-a-valid-id" }, snippet: { title: "Invalid" } }] });
   assert.equal(results.length, 1);
   assert.equal(results[0].url, "https://www.youtube.com/watch?v=aircAruvnKk");
+});
+
+test("book catalogue records are distinguished from actual chapter pages", () => {
+  assert.equal(isBookCataloguePage({ type: "book", url: "https://openlibrary.org/works/OL123W" }), true);
+  assert.equal(isBookCataloguePage({ type: "book", url: "https://openstax.org/details/books/biology" }), true);
+  assert.equal(isBookCataloguePage({ type: "book", url: "https://openstax.org/books/biology/pages/1-introduction" }), false);
+  assert.equal(isBookCataloguePage({ type: "article", url: "https://example.org/article/123" }), false);
 });
