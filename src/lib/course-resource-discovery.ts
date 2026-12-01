@@ -36,7 +36,9 @@ export async function discoverCourseSectionResources(proposal: CourseAiProposal,
   let videoQuery = section.title;
   try { videoQuery = new URL(suggestion.youtubeSearchUrl).searchParams.get("search_query") || section.title; } catch { /* Older saved proposals can lack a URL. */ }
   const approvedTitle = approvedSection?.title || section.title;
-  const queries = { video: queryFor(`${approvedTitle} ${videoQuery}`, approvedTitle), reading: queryFor(`${approvedTitle} ${suggestion.openResourceQuery}`, approvedTitle) };
+  // Search terms proposed for the section carry the specific topic; the approved
+  // title supplies missing words. Ranking still checks the approved outcomes.
+  const queries = { video: queryFor(`${videoQuery} ${approvedTitle}`, approvedTitle), reading: queryFor(`${suggestion.openResourceQuery} ${approvedTitle}`, approvedTitle) };
   const status: { video: SearchState; reading: SearchState; items: LibraryResource[]; warnings: string[] } = { video: "skipped", reading: "skipped", items: [], warnings: [] };
   const run = async (kind: "video" | "reading") => {
     if (!(kind === "video" ? options.videos : options.readings)) return;

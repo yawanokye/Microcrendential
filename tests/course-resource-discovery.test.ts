@@ -51,6 +51,18 @@ test("missing or failed searches are visible and do not discard the generated le
   assert.equal(disabled.sectionSuggestions[0].resources?.reading, "skipped");
 });
 
+test("section-specific search terms are not crowded out by generic section headings", async () => {
+  const result = proposal(), searches: string[] = [];
+  result.sectionSuggestions[0].youtubeSearchUrl = "https://www.youtube.com/results?search_query=online+facilitation+teachers";
+  result.sectionSuggestions[0].openResourceQuery = "online facilitation university teachers";
+  await discoverCourseSectionResources(result, { videos: true, readings: true }, async (query, type) => {
+    searches.push(`${type}:${query}`);
+    return { resources: [], warnings: [] };
+  }, { title: "Teach engaging online lessons", description: "Facilitate online university teaching" });
+  assert.ok(searches.every(query => query.includes("facilitation")));
+  assert.deepEqual(searches.map(query => query.split(":")[0]).sort(), ["reading", "video"]);
+});
+
 test("homepages and broad search pages cannot masquerade as specific resources", () => {
   for (const url of ["https://ocw.mit.edu/", "https://example.org/search?q=teaching", "https://example.org/resources", "https://www.youtube.com/results?search_query=teaching"]) assert.equal(isSpecificResourceLink(url), false);
   for (const url of ["https://openstax.org/details/books/biology", "https://archive.org/details/lesson-123", "https://www.youtube.com/watch?v=aircAruvnKk", "https://example.org/article/evidence"]) assert.equal(isSpecificResourceLink(url), true);
