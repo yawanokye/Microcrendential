@@ -1282,6 +1282,28 @@
 .studio-stage-issues article p { margin:4px 0 0; color:#4f4243; font-size:13px; line-height:1.45; }
 .studio-stage-issues button,.studio-step-checks article.pending button { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:42px; padding:8px 12px; border:1px solid #ad2932; border-radius:7px; background:#fff; color:#9d1e27; font-weight:700; cursor:pointer; }
 .studio-stage-issues button svg { width:16px; }
+.studio-stage-issues article:has(.accessibility-review-list), .studio-stage-issues article:has(.studio-specific-notes) { align-items:flex-start; }
+.studio-stage-issues article > div { min-width:0; flex:1; }
+.accessibility-review-list > p { margin:12px 0 8px!important; }
+.accessibility-review-list > ul, .studio-specific-notes { display:grid; gap:8px; margin:8px 0 0; padding:0; list-style:none; }
+.accessibility-review-list > ul > li, .studio-specific-notes > li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px; border:1px solid #eedcdd; border-radius:8px; background:#fffafa; }
+.accessibility-review-list li > div, .studio-specific-notes li > div { display:grid; gap:3px; min-width:0; }
+.accessibility-review-list small, .studio-specific-notes small { display:block; color:#625759; font-size:12px; }
+.accessibility-review-list li ul { margin:3px 0 0; padding-left:18px; color:#682f34; font-size:13px; line-height:1.4; }
+.studio-specific-notes li span { color:#682f34; font-size:13px; line-height:1.4; }
+.accessibility-review-list button, .studio-specific-notes button { flex:none; }
+.accessibility-review-dialog { display:flex!important; flex-direction:column; width:min(720px,calc(100vw - 24px))!important; max-width:720px!important; max-height:92vh; max-height:92dvh; overflow:hidden!important; }
+.accessibility-review-dialog > [data-slot="dialog-header"] { flex:none; padding-right:30px; }
+.accessibility-review-body { display:grid; gap:12px; min-height:0; overflow-y:auto; padding:4px 4px 12px; line-height:1.5; }
+.accessibility-review-body p { margin:0; }
+.accessibility-review-body label { display:flex; align-items:flex-start; gap:9px; }
+.accessibility-review-body label:has(textarea) { display:grid; font-weight:700; }
+.accessibility-review-body textarea { width:100%; min-height:130px; padding:10px; border:1px solid #a9bdc5; border-radius:8px; resize:vertical; }
+.accessibility-review-body input[type="checkbox"] { width:18px; height:18px; flex:none; margin-top:3px; }
+.accessibility-review-remaining { padding:12px; border:1px solid #d7e5de; border-radius:8px; background:#f4faf7; }
+.accessibility-review-remaining ul { margin:6px 0 0; padding-left:20px; }
+.accessibility-review-dialog footer { display:flex; flex:none; justify-content:flex-end; gap:8px; padding-top:8px; border-top:1px solid #e2e9e8; }
+.accessibility-review-dialog footer button { min-height:44px; padding:8px 15px; border:1px solid #a9bdc5; border-radius:8px; }
 .studio-step-checks article.pending > svg,.studio-step-checks article.pending b { color:#a51e25; }
 .studio-step-checks article.pending button { justify-self:start; min-height:36px; margin-top:6px; font-size:12px; }
 .commercial-blueprint-form [aria-invalid="true"],.outcome-authoring [aria-invalid="true"] { border:2px solid #b4232d!important; background:#fffafa!important; }
@@ -1293,6 +1315,7 @@
 .lesson-review-dialog fieldset label { display:flex; align-items:flex-start; gap:8px; margin:8px 0; line-height:1.4; }
 .lesson-review-dialog fieldset input { flex:none; margin-top:3px; }
 @media(max-width:700px) { .studio-stage-issues { margin-left:10px; margin-right:10px; } .studio-stage-issues article { align-items:stretch; flex-direction:column; } }
+@media(max-width:700px) { .accessibility-review-list > ul > li, .studio-specific-notes > li { align-items:stretch; flex-direction:column; } .accessibility-review-dialog footer { flex-wrap:wrap; } }
 .ai-proposal-dialog { display:flex!important; flex-direction:column; max-height:92vh; max-height:92dvh; overflow:hidden!important; gap:12px; }
 .ai-resource-options, .ai-generation-status { margin:14px 0; padding:16px; border:1px solid #b8dcd1; border-radius:10px; background:#f1faf7; }
 .ai-resource-options label { display:flex; align-items:center; gap:8px; margin:8px 0; }
