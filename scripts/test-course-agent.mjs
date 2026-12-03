@@ -108,6 +108,16 @@ try {
   assert.equal(redesignJob?.status,'completed',redesignJob?.error);assert.equal(redesignJob.targetCourseCode,'E2E-NATIVE');assert.equal(redesignJob.progress.total,1);
   assert.match(JSON.parse(readFileSync(capture,'utf8')).input,/Updated uploaded notes explain evidence/);assert.match(redesignJob.proposal.sourceCoverage.extractionNote,/updated-notes\.txt/);
   checks.push('Redesign accepts a selected saved section and uploaded notes without changing the course');
+  const reviewedMaterials=[{...approved.materials[0],id:'reviewed-reading',accessibilityChecked:true},{...approved.materials[0],id:'reviewed-video',title:'Reviewed video',kind:'Watch',accessibilityChecked:true,transcript:'A reviewed video transcript.',transcriptPublished:true}];
+  const draftPayload={...approved,code:'UCC-ACCESS-PERSIST-TEST',materials:reviewedMaterials,activities:[],submissionMode:'draft'};
+  result=await api('owner','/api/courses',draftPayload);assert.equal(result.response.status,201,JSON.stringify(result.data));
+  const savedDraft=result.data.course;
+  result=await api('owner','/api/courses?code=UCC-ACCESS-PERSIST-TEST');let saved=result.data.courses.find(course=>course.code==='UCC-ACCESS-PERSIST-TEST');
+  assert.ok(saved);assert.equal(saved.materials[0].accessibilityChecked,true);assert.equal(saved.materials[1].transcriptPublished,true);assert.equal(saved.materials[1].transcript,'A reviewed video transcript.');
+  result=await api('owner','/api/courses',{...draftPayload,id:savedDraft.id,expectedVersion:savedDraft.versionNumber},'PUT');assert.equal(result.response.status,200,JSON.stringify(result.data));
+  result=await api('owner','/api/courses?code=UCC-ACCESS-PERSIST-TEST');saved=result.data.courses.find(course=>course.code==='UCC-ACCESS-PERSIST-TEST');
+  assert.equal(saved.materials[0].accessibilityChecked,true);assert.equal(saved.materials[1].accessibilityChecked,true);assert.equal(saved.materials[1].transcriptPublished,true);
+  checks.push('A saved course retains accessibility reviews and published transcripts after reload');
   assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
   checks.push('Saved agent requests are owner-only, share AI usage limits and never modify the course');
   console.log(JSON.stringify({passed:checks.length,checks,liveAi:'No. The provider was simulated.'}));
