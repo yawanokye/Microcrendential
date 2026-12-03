@@ -1721,6 +1721,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
   const [issueDestination,setIssueDestination] = useState<StudioIssueAction | null>(null);
   const [portfolioOpen, setPortfolioOpen] = useState(true);
   const [workspaceView, setWorkspaceView] = useState<"editor" | "create" | "courses" | "help">("editor");
+  const [mobileGuideOpen, setMobileGuideOpen] = useState(false);
   const [courseFilter, setCourseFilter] = useState<"attention" | "all" | "review" | "active">("attention");
   const [authoringMethod, setAuthoringMethod] = useState<"manual" | "ai">("manual");
   const [aiReviewRequest, setAiReviewRequest] = useState<AiStudioReviewRequest | null>(null);
@@ -2120,7 +2121,7 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
         { label: "Learning sequence", passed: materials.length >= 2, detail: "Add at least two learning blocks." },
         { label: "Section placement", passed: materials.length > 0 && materials.every((material) => Boolean(material.sectionId && sectionIds.has(material.sectionId))), detail: "Place every learning block in a valid course section." },
         { label: "Outcome coverage", passed: design.outcomes.length > 0 && design.outcomes.every((outcome) => mappedOutcomeIds.has(outcome.id)), detail: "Map at least one learning block to every outcome." },
-        { label: "Accessible content", passed: contentIsAccessible, detail: "Confirm accessibility for readings and publish reviewed transcripts for video." },
+        { label: "Accessible content", passed: contentIsAccessible, detail: "Review every learning block and publish a reviewed transcript for video or audio." },
         { label: "AI teaching notes and alignment", passed: quality.checks.find(check=>check.id === "ai-review")?.passed !== false, detail: "Complete any unfinished teaching notes and confirm their links to outcomes." },
         { label: "Learning activity grading", passed: inlineActivityConfigurationValid, detail: "Any graded lesson activity must have a response format, pass mark, attempts and an approved answer rule or rubric. Learning activities are configured only in Build Content." },
       ],
@@ -2955,20 +2956,24 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
       </div>
     </section>
 
-    <aside className="studio-assurance-panel" hidden={workspaceView !== "editor"}>
-      <section className="studio-overall-progress"><div><p className="eyebrow">COURSE ASSURANCE</p><span>{studioProgress}%</span></div><h2>{completedStudioSteps === studioSteps.length ? "All stages complete" : `${studioSteps.length - completedStudioSteps} ${studioSteps.length - completedStudioSteps === 1 ? "stage" : "stages"} need attention`}</h2><p>Checks update instantly as you work. A stage turns green only when every required item is complete.</p><Progress value={studioProgress} /></section>
+    <button type="button" className="studio-guide-toggle" hidden={workspaceView !== "editor"} aria-controls="course-studio-guide" aria-expanded={mobileGuideOpen} onClick={() => setMobileGuideOpen(open => !open)}><ClipboardCheck aria-hidden="true" /> {mobileGuideOpen ? "Close course guide" : "Open course guide"} <span>{studioSteps.length - completedStudioSteps} stages left</span></button>
+    <aside id="course-studio-guide" className={`studio-assurance-panel ${mobileGuideOpen ? "mobile-guide-open" : ""}`} aria-label="Course guide" hidden={workspaceView !== "editor"} onKeyDown={(event) => { if (event.key === "Escape" && mobileGuideOpen) setMobileGuideOpen(false); }}>
+      <header className="studio-guide-header"><div><span>YOUR DESIGN COMPANION</span><h2>Course guide</h2></div><button type="button" className="studio-guide-close" aria-label="Close course guide" onClick={() => setMobileGuideOpen(false)}><X aria-hidden="true" /></button></header>
+      <section className="studio-overall-progress"><div><p className="eyebrow">COURSE PROGRESS</p><span>{studioProgress}%</span></div><h2>{completedStudioSteps === studioSteps.length ? "All stages complete" : `${completedStudioSteps} of ${studioSteps.length} stages complete`}</h2><p>{completedStudioSteps === studioSteps.length ? "Your course checks are complete. Review your draft before submitting." : `${studioSteps.length - completedStudioSteps} ${studioSteps.length - completedStudioSteps === 1 ? "stage needs" : "stages need"} attention. Select a stage below to continue.`}</p><Progress value={studioProgress} /></section>
 
-      <details className="studio-step-checks">
-        <summary><div><span>STEP {currentStudioStep.number}</span><b>{currentStudioStep.label} checks</b></div><em>{currentStudioStep.checks.filter((check) => check.passed).length}/{currentStudioStep.checks.length} complete</em><ChevronDown /></summary>
-        <div>{currentStudioStep.checks.map((check) => <article className={check.passed ? "passed" : "pending"} key={check.label}>{check.passed ? <CheckCircle2 /> : <AlertTriangle />}<div><b>{check.label}</b><p>{check.passed ? "Complete" : check.detail}</p>{!check.passed && <button type="button" onClick={() => navigateStudioIssue(step,check)}>{studioIssueAction(step,check.label,check.qualityId,isBroaderCredential).label}</button>}</div></article>)}</div>
-      </details>
+      <section className="studio-guide-current" aria-label={`Guide for ${currentStudioStep.label}`}>
+        <header><div><span>STEP {currentStudioStep.number} OF {studioSteps.length}</span><h3>{currentStudioStep.label}</h3></div><b>{currentStudioStep.checks.filter(check => check.passed).length}/{currentStudioStep.checks.length} done</b></header>
+        {currentStudioStep.checks.some(check => !check.passed) ? <><p className="studio-guide-instruction">What is left to do</p><div className="studio-guide-pending">{currentStudioStep.checks.filter(check => !check.passed).map(check => <article key={check.label}><b>{check.label}</b><p>{check.detail}</p>{check.label === "Accessible content" && accessibilityItems.length > 0 && <p>{accessibilityItems.length} learning {accessibilityItems.length === 1 ? "block needs" : "blocks need"} review.</p>}<button type="button" onClick={() => {setMobileGuideOpen(false);navigateStudioIssue(step,check);}}>{studioIssueAction(step,check.label,check.qualityId,isBroaderCredential).label} <ChevronRight aria-hidden="true" /></button></article>)}</div></> : <p className="studio-guide-all-done"><CheckCircle2 aria-hidden="true" /> This stage is complete.</p>}
+        {currentStudioStep.checks.some(check => check.passed) && <details className="studio-guide-complete"><summary>Completed in this stage ({currentStudioStep.checks.filter(check => check.passed).length})</summary><ul>{currentStudioStep.checks.filter(check => check.passed).map(check => <li key={check.label}><CheckCircle2 aria-hidden="true" /> {check.label}</li>)}</ul></details>}
+      </section>
 
-      <section className="studio-next-guidance"><Gauge /><div><b>What to do now</b><p>{currentStudioStep.guidance}</p></div></section>
+      <details className="studio-guide-stages"><summary>All course stages <span>{completedStudioSteps}/{studioSteps.length} complete</span></summary><ol>{studioSteps.map(item => { const remaining = item.checks.filter(check => !check.passed).length;const status = remaining ? `${remaining} ${remaining === 1 ? "check" : "checks"} left` : "Complete";return <li key={item.id}><button type="button" aria-current={item.id === step ? "step" : undefined} aria-label={`Go to ${item.label}, ${status}`} onClick={() => {setMobileGuideOpen(false);showStudioStage(item.id);}}><span>{item.number}. {item.label}</span><b className={remaining ? "pending" : "complete"}>{status}</b></button></li>; })}</ol></details>
+      <p className="studio-guide-save-note">The guide reflects your current editor. Select Save draft to keep your changes.</p>
 
       <div className="studio-side-actions">
-        <button className="secondary-action" onClick={() => setLearnerPreviewOpen(true)}><Eye /> Preview as student</button>
-        {nextStudioStep ? <button className="dialog-primary" disabled={!stepComplete(currentStudioStep)} onClick={() => setStep(nextStudioStep.id)}>Continue to {nextStudioStep.label} <ChevronRight /></button> : <button className="dialog-primary" disabled={saving || completedStudioSteps !== studioSteps.length} onClick={() => void saveCourse("review")}><ShieldCheck /> {saving ? "Submitting…" : "Submit for UCC review"}</button>}
-        <button className="studio-quiet-action" disabled={saving || (draftStatus === "active" && !revisionId)} onClick={() => void saveCourse("draft")}><FileCheck2 /> Save progress</button>
+        <button className="secondary-action" onClick={() => {setMobileGuideOpen(false);setLearnerPreviewOpen(true);}}><Eye /> Preview as student</button>
+        {nextStudioStep ? <button className="dialog-primary" disabled={!stepComplete(currentStudioStep)} onClick={() => {setMobileGuideOpen(false);showStudioStage(nextStudioStep.id);}}>Continue to {nextStudioStep.label} <ChevronRight /></button> : <button className="dialog-primary" disabled={saving || completedStudioSteps !== studioSteps.length} onClick={() => void saveCourse("review")}><ShieldCheck /> {saving ? "Submitting…" : "Submit for UCC review"}</button>}
+        <button className="studio-quiet-action" disabled={saving || (draftStatus === "active" && !revisionId)} onClick={() => void saveCourse("draft")}><FileCheck2 /> {revisionId ? "Save revision" : "Save draft"}</button>
       </div>
 
       <details className="studio-outline-disclosure">
