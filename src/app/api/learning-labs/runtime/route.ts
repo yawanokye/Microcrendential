@@ -1,4 +1,4 @@
-import { PYTHON_LAB_VERSION } from "@/lib/python-lab-runtime";
+import { pythonLabAssetBase } from "@/lib/python-lab-runtime";
 // Static, credential-free browser execution harness. Learner code never runs on the server.
 const page = String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Isolated learning lab runner</title></head><body><script>
 'use strict';
@@ -67,13 +67,7 @@ addEventListener('message', event => {
 </script></body></html>`;
 
 export function GET(request: Request) {
-  // Next may construct an internal localhost URL behind a proxy. Serve assets from
-  // the actual request host and its forwarded scheme, never an internal hostname.
-  const url = new URL(request.url), host = request.headers.get("host");
-  if (host && /^[a-zA-Z0-9.:[\]-]+$/.test(host)) url.host = host;
-  const scheme = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-  if (scheme === "https" || scheme === "http") url.protocol = scheme + ":";
-  const base = `${url.origin}/api/learning-labs/python/${PYTHON_LAB_VERSION}/`;
+  const base = pythonLabAssetBase(request);
   return new Response(page.replace("__PYTHON_BASE__", JSON.stringify(base).replaceAll("<", "\\u003c")), { headers: {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",

@@ -50,5 +50,15 @@ jobs:
         env:
           CODEX_PRIMARY_RUNTIME_NODE_MODULES: ${{ runner.temp }}/ucc-browser-tools/node_modules
         run: npm run test:agent:browser
+      - name: Check programme progression, transcripts and awards
+        env:
+          CODEX_PRIMARY_RUNTIME_NODE_MODULES: ${{ runner.temp }}/ucc-browser-tools/node_modules
+          TEST_ARTIFACT_DIR: ${{ runner.temp }}/ucc-programme-checks
+        run: npm run test:programmes
+      - name: Check practical labs from authoring to grading
+        env:
+          CODEX_PRIMARY_RUNTIME_NODE_MODULES: ${{ runner.temp }}/ucc-browser-tools/node_modules
+          TEST_ARTIFACT_DIR: ${{ runner.temp }}/ucc-lab-checks
+        run: npm run test:labs
       - name: Require browser checks to pass
         run: test "${{ steps.discovery.outcome }}" = success && test "${{ steps.learner.outcome }}" = success && test "${{ steps.agent.outcome }}" = success

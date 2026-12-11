@@ -1,6 +1,8 @@
 import { getRawDb } from "@/db/raw";
 import { transactionalEmailConfigured } from "@/lib/email";
 import { isTrue, paymentsEnabled, staffMfaRequired } from "@/lib/runtime-config";
+import { readPilotScope } from "@/lib/pilot-offerings";
+import { nonSampleOfferingSql } from "@/lib/pilot-sample-offerings";
 
 type CountRow = { total: number };
 
@@ -9,7 +11,7 @@ export type PilotReadiness = Awaited<ReturnType<typeof evaluatePilotReadiness>>;
 export async function evaluatePilotReadiness() {
   const db = getRawDb();
   const [activeCourses, provostSignatures, facilitatorSignatures, openSupport, learners, lastBackup, admins, recovery] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS total FROM course_drafts WHERE status = 'active' AND code NOT LIKE 'DEMO%'").first<CountRow>(),
+    db.prepare(`SELECT COUNT(*) AS total FROM course_drafts WHERE status = 'active' AND ${nonSampleOfferingSql("code")}`).first<CountRow>(),
     db.prepare("SELECT COUNT(*) AS total FROM certificate_signatures WHERE role = 'provost'").first<CountRow>(),
     db.prepare("SELECT COUNT(*) AS total FROM certificate_signatures WHERE role = 'facilitator'").first<CountRow>(),
     db.prepare("SELECT COUNT(*) AS total FROM support_requests WHERE status IN ('open','in_progress')").first<CountRow>(),
@@ -28,12 +30,13 @@ export async function evaluatePilotReadiness() {
     officialDomain = host.protocol === "https:" && (!requiresOfficialDomain || isUccDomain);
   } catch { officialDomain = false; }
   let recoveryRecorded=false;try{const drill=JSON.parse(recovery?.setting_value||"{}") as {date?:string;reference?:string};const date=Date.parse(drill.date||"");recoveryRecorded=Boolean(drill.reference&&Number.isFinite(date)&&date<=Date.now()&&date>=Date.now()-90*24*60*60*1000);}catch{}
+  const pilotScope = readPilotScope();
   const checks = {
     officialDomain,
     transactionalEmail: transactionalEmailConfigured(),
     staffMfa: staffMfaRequired(),
     automaticBackup: isTrue(process.env.AUTO_BACKUP_ENABLED) && recentBackup,
-    approvedPilotCourse: Number(activeCourses?.total ?? 0) > 0,
+    approvedPilotCourse: pilotScope.ready,
     provostSignature: Number(provostSignatures?.total ?? 0) > 0,
     facilitatorSignature: Number(facilitatorSignatures?.total ?? 0) > 0,
     supportContact: /^\S+@\S+\.\S+$/.test(process.env.SUPPORT_EMAIL?.trim() ?? ""),

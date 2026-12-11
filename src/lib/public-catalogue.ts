@@ -4,6 +4,7 @@ import { audienceAllowedNative, audienceSql, courseDiscoverySql } from "@/lib/ca
 import { currentBillingNative } from "@/lib/learning-billing";
 import { offeringRoute } from "@/lib/learning-discovery";
 import { programmeConfig, type ProgrammeRow } from "@/lib/programmes";
+import { nonSampleOfferingSql } from "@/lib/pilot-sample-offerings";
 
 const parse=<T,>(value:string,fallback:T):T=>{try{return JSON.parse(value||"") as T;}catch{return fallback;}};
 type Key={kind:"course"|"programme";id:number};
@@ -24,7 +25,7 @@ export function publicCatalogue(params:URLSearchParams){
     SELECT 'programme',p.id,p.code,p.title,COALESCE(NULLIF(json_extract(p.config_json,'$.academicUnit'),''),'Full programmes'),
       COALESCE(json_extract(p.config_json,'$.description'),''),COALESCE(json_extract(p.config_json,'$.award'),'certificate'),'',
       lower(p.code||' '||p.title||' '||COALESCE(json_extract(p.config_json,'$.academicUnit'),'')||' '||COALESCE(json_extract(p.config_json,'$.description'),'')||' '||COALESCE(json_extract(p.config_json,'$.qualificationTitle'),'')),
-      COALESCE(p.updated_at,p.created_at) FROM academic_programmes p WHERE p.status='active' AND ${programmeAudience.sql}
+      COALESCE(p.updated_at,p.created_at) FROM academic_programmes p WHERE p.status='active' AND ${nonSampleOfferingSql("p.code")} AND ${programmeAudience.sql}
   )`;
   const query=String(params.get("q")||"").trim().toLowerCase().slice(0,180).replace(/[%_\\]/g," ");
   const route=String(params.get("type")||"").slice(0,30),subject=String(params.get("subject")||"").slice(0,240),award=String(params.get("award")||"").slice(0,80),provider=String(params.get("provider")||"").slice(0,240),offering=String(params.get("offering")||"").slice(0,200);

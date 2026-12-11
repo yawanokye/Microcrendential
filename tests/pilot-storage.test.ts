@@ -218,7 +218,7 @@ for (const backupStatus of [0, 1]) {
     const directory = mkdtempSync(join(tmpdir(), "ucc-pilot-maintenance-"));
     try {
       mkdirSync(join(directory, "scripts"));
-      copyFileSync(join(project, "scripts/pilot-server.mjs"), join(directory, "scripts/pilot-server.mjs"));
+      for (const script of ["pilot-server.mjs", "pilot-alerts.mjs"]) copyFileSync(join(project, "scripts", script), join(directory, "scripts", script));
       writeFileSync(join(directory, "server.js"), "setTimeout(() => process.exit(0), 700);");
       writeFileSync(join(directory, "scripts/pilot-backup.mjs"), `process.exit(${backupStatus});`);
       writeFileSync(join(directory, "scripts/enforce-identity-retention.mjs"), "console.log('retention-ran');");
