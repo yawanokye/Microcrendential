@@ -1,3 +1,5 @@
+import { terminalStarterIssues } from "./coding-workspace-starter";
+
 /** Working browser labs. Results are learner evidence, never a trusted grade. */
 export const labKinds = {
   coding: "Coding",
@@ -20,6 +22,8 @@ export type LearningLab = {
   yColumn: string;
   experimentMode: "measurements" | "ohms_law";
   reviewed: boolean;
+  terminalEnabled?: boolean;
+  aiCodingHelp?: boolean;
 };
 export type LabRun = { at: string; operation: string; settings: Record<string, string | number>; result: unknown };
 export type LabWork = {
@@ -42,10 +46,11 @@ export function normalizeLearningLab(value: unknown): LearningLab | undefined {
     language: v.language === "python" ? "python" : "javascript",
     task: clip(v.task, 8000), expectedEvidence: clip(v.expectedEvidence, 4000),
     dataCsv: clip(v.dataCsv, 60_000), starterCode: clip(v.starterCode, 20_000),
-    allowDataUpload: v.allowDataUpload === true,
+    allowDataUpload: v.allowDataUpload === true && !(v.kind === "cybersecurity" && v.terminalEnabled === true),
     xColumn: clip(v.xColumn, 100), yColumn: clip(v.yColumn, 100),
     experimentMode: v.experimentMode === "ohms_law" ? "ohms_law" : "measurements",
     reviewed: v.reviewed === true,
+    ...(v.terminalEnabled === true && v.kind !== "experiment" ? { terminalEnabled: true, ...(v.aiCodingHelp === true && v.kind !== "cybersecurity" ? { aiCodingHelp: true } : {}) } : {}),
   };
 }
 
@@ -124,7 +129,7 @@ export function learningLabIssues(lab: LearningLab) {
   if (!Object.hasOwn(labKinds, lab.kind)) issues.push("Choose a supported working lab.");
   if (lab.task.length < 30) issues.push("Explain the practical task in at least 30 characters.");
   if (lab.expectedEvidence.length < 20) issues.push("Describe the evidence learners must submit.");
-  try { const data = parseLabCsv(lab.dataCsv); if (!data.rows.length && !(lab.kind === "experiment" && lab.experimentMode === "ohms_law")) issues.push("Supply at least one data row."); if (lab.kind === "ai" && (!data.columns.includes(lab.xColumn) || !data.columns.includes(lab.yColumn))) issues.push("Select valid model input and outcome columns."); }
+  try { const data = parseLabCsv(lab.dataCsv); if (!data.rows.length && !(lab.kind === "experiment" && lab.experimentMode === "ohms_law")) issues.push("Supply at least one data row."); if (lab.kind === "ai" && (!data.columns.includes(lab.xColumn) || !data.columns.includes(lab.yColumn))) issues.push("Select valid model input and outcome columns."); if (lab.terminalEnabled) issues.push(...terminalStarterIssues(lab, data.rows)); }
   catch (e) { issues.push(e instanceof Error ? e.message : "The dataset is invalid."); }
   if (["coding", "data_science", "cybersecurity"].includes(lab.kind) && lab.starterCode.length < 10) issues.push("Provide editable starter code for the selected programming language.");
   return issues;

@@ -8,7 +8,6 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const mode = await getPlatformMode();
   const secret = process.env.AUTH_SECRET ?? "";
-  const adminEmail = process.env.INITIAL_ADMIN_EMAIL?.trim() ?? "";
   const dataDirectory = process.env.DATA_DIR?.trim() ?? "";
   const sqlitePath = process.env.SQLITE_PATH?.trim() ?? "";
   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() ?? "";
@@ -23,7 +22,7 @@ export async function GET() {
   } catch { officialUrl = false; }
   const checks = {
     authSecret: secret.length >= 32,
-    initialAdministrator: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail),
+    activeAdministrator: false,
     persistentDataDirectory: Boolean(dataDirectory),
     persistentDatabasePath: Boolean(sqlitePath) && (!dataDirectory || sqlitePath.startsWith(dataDirectory)),
     officialUrl,
@@ -41,6 +40,7 @@ export async function GET() {
   try {
     const result = await getRawDb().prepare("SELECT 1 AS ready").first<{ ready: number }>();
     checks.database = result?.ready === 1;
+    checks.activeAdministrator = Boolean(await getRawDb().prepare("SELECT 1 AS active FROM users WHERE role='admin' AND status='active' LIMIT 1").first());
     const lastBackup = await getRawDb().prepare("SELECT created_at FROM backup_runs WHERE status = 'completed' ORDER BY id DESC LIMIT 1").first<{ created_at: string }>();
     checks.recentBackup = Boolean(lastBackup?.created_at && Date.now() - Date.parse(lastBackup.created_at) < 36 * 60 * 60 * 1000);
     const paidCourses = await getRawDb().prepare("SELECT design_json FROM course_drafts WHERE status = 'active'").all<{ design_json: string }>();

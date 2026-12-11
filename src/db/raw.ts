@@ -157,6 +157,13 @@ CREATE TABLE IF NOT EXISTS platform_migrations (
   migration_key TEXT PRIMARY KEY NOT NULL,
   applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS coding_workspace_projects (
+  project_key TEXT PRIMARY KEY, files_json TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coding_workspace_ai_usage (
+  learner_key TEXT NOT NULL, day TEXT NOT NULL, requests INTEGER NOT NULL,
+  PRIMARY KEY(learner_key,day)
+);
 CREATE TABLE IF NOT EXISTS platform_settings (
   setting_key TEXT PRIMARY KEY NOT NULL,
   setting_value TEXT NOT NULL,

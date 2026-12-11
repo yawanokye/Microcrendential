@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 let playwright; try { playwright = require('playwright'); } catch { playwright = require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES + '/playwright'); }
 const directory = mkdtempSync(join(tmpdir(), 'ucc-browser-test-programmes-')), port = Number(process.env.TEST_PORT || 3140), origin = 'http://127.0.0.1:' + port, secret = 'isolated-programme-acceptance';
-const env = { ...process.env, DATA_DIR: directory, SQLITE_PATH: join(directory, 'test.sqlite'), AUTH_SECRET: secret, NODE_ENV: 'production', DEMONSTRATION_FULL_FUNCTIONALITY: 'true', NEXT_PUBLIC_APP_URL: origin, AUTO_BACKUP_ENABLED: 'false', PORT: String(port), HOSTNAME: '127.0.0.1' };
+const env = { ...process.env, DATA_DIR: directory, SQLITE_PATH: join(directory, 'test.sqlite'), AUTH_SECRET: secret, NODE_ENV: 'production', PLATFORM_MODE: 'demonstration', DEMONSTRATION_ALLOW_OFFICIAL_CREDENTIALS: 'true', DEMONSTRATION_FULL_FUNCTIONALITY: 'true', NEXT_PUBLIC_APP_URL: origin, AUTO_BACKUP_ENABLED: 'false', PORT: String(port), HOSTNAME: '127.0.0.1' };
 for (const key of Object.keys(env)) if (/^(OPENAI_|GOOGLE_|RESEND_|GMAIL_|SMTP_)/.test(key) || key === 'SUPPORT_EMAIL') delete env[key];
 execFileSync(process.execPath, ['--import', 'tsx', 'scripts/seed-programme-test.ts'], { env, stdio: 'pipe' });
 const config = JSON.parse(readFileSync(join(directory, 'programme-fixture.json'), 'utf8'));

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { CodingTerminalWorkspace } from "./coding-terminal-workspace";
 import { describeLabColumn, exportLabCsv, fitLabModel, investigateLabLogs, labKinds, ohmsLawTrial, parseLabCsv, readLabWork, type LabRecord, type LabWork, type LearningLab } from "@/lib/learning-labs";
 
 export function downloadLabFile(name: string, body: string, type = "application/json") {
@@ -7,7 +8,9 @@ export function downloadLabFile(name: string, body: string, type = "application/
   const a = document.createElement("a"); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function LearningLabPlayer({ lab, value, onChange }: { lab: LearningLab; value: string; onChange: (value: string) => void }) {
+export function LearningLabPlayer({ lab, value, onChange, courseCode, activityId, preview = false }: {
+  lab: LearningLab; value: string; onChange: (value: string) => void; courseCode?: string; activityId?: string; preview?: boolean;
+}) {
   const work = readLabWork(lab, value), latest = useRef(work), frame = useRef<HTMLIFrameElement>(null);
   const update = useRef(onChange);
   useEffect(() => { latest.current = readLabWork(lab, value); update.current = onChange; }, [lab, value, onChange]);
@@ -55,6 +58,11 @@ export function LearningLabPlayer({ lab, value, onChange }: { lab: LearningLab; 
     <header><div><p className="eyebrow">WORKING LEARNING LAB</p><h3>{labKinds[lab.kind]}</h3></div><span>Results and evidence are saved with your response</span></header>
     <p className="lab-task">{lab.task}</p>
     <p><b>Evidence to submit</b> {lab.expectedEvidence}</p>
+    {lab.terminalEnabled && courseCode && activityId && <CodingTerminalWorkspace courseCode={courseCode} activityId={activityId} preview={preview} onEvidence={({ files, digest, output }) => execute(() => {
+      let remaining = 16_000;
+      const excerpts = files.map(file => { const text = file.text.slice(0, Math.max(0, remaining)); remaining -= text.length; return { name: file.name, excerpt: text, shortened: text.length < file.text.length }; });
+      saveRun("Linux terminal evidence", { projectDigest: digest }, { files: excerpts, output });
+    })} />}
     {codeMode && <iframe ref={frame} src="/api/learning-labs/runtime" title="Isolated programme runner" sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={() => setReady(true)} className="lab-runner-frame" />}
     <fieldset disabled={busy} className="lab-controls"><legend>Data and experiment controls</legend>
       <label>Working dataset CSV<textarea aria-label="Working dataset CSV" value={work.dataCsv} maxLength={60_000} rows={7} onChange={e => change({ ...work, dataCsv: e.target.value })} /></label>

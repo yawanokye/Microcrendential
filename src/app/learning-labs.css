@@ -20,3 +20,16 @@
 .working-lab-callout{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}.working-lab-callout>div{flex:1 1 350px}.working-lab-callout p{font-size:12px;line-height:1.6}.working-lab-callout b{font-size:14px}
 .development-findings{display:grid;gap:10px}.development-findings>article{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px;background:#f5f8fa;border-radius:9px}.development-findings b{font-size:13px}.development-table{overflow:auto}.development-warning{color:#865800}.development-ready{color:#087569}
 @media(max-width:640px){.learning-lab,.lab-author,.course-development-review{padding:14px}.learning-lab>header,.lab-author>header{align-items:start;flex-direction:column}.learning-lab h3,.lab-author h3{font-size:18px}.learning-lab-dialog{width:98vw!important;padding:12px!important}.lab-form-grid,.lab-action-row{align-items:stretch}.lab-action-row>*{width:100%}.lab-controls{padding:10px}.development-findings>article{align-items:start;flex-direction:column}}
+.coding-terminal-workspace { display:grid; gap:10px; padding:14px; margin:12px 0; border:1px solid #c8deda; border-radius:12px; background:#f5faf9; min-width:0; }
+.coding-terminal-workspace h4,.coding-terminal-workspace p { margin:0; }
+.coding-terminal-workspace header { display:grid; gap:5px; }
+.coding-terminal-workspace label:not(.terminal-check) { display:grid; gap:5px; }
+.terminal-check,.terminal-session-actions,.terminal-file-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.terminal-file-toolbar { align-items:end; }
+.terminal-file-toolbar label { flex:1 1 12rem; }
+.coding-terminal-workspace input,.coding-terminal-workspace select,.coding-terminal-workspace textarea { box-sizing:border-box; max-width:100%; }
+.coding-terminal-workspace textarea,.terminal-ai pre { font-family:ui-monospace,monospace; width:100%; padding:8px; border:1px solid #b2c6c6; border-radius:6px; background:#fff; }
+.terminal-ai pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow-y:auto; }
+.coding-terminal-workspace .terminal-screen { color:#ecf4f3; background:#102532; max-width:100%; min-height:18rem; overflow:hidden; padding:8px; border-radius:8px; }
+.coding-terminal-workspace .terminal-tip { font-size:13px; color:#2d5156; }
+.terminal-ai summary { cursor:pointer; font-weight:700; }

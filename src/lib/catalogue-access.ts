@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getRawDb } from "@/db/raw";
 import type { OfferingKind } from "./catalogue-policy";
+import { nonSampleOfferingSql } from "./pilot-sample-offerings";
 
 export type CatalogueActor = { email: string; role: "learner" | "facilitator" | "admin" };
 const memberSql = "m.status='active' AND g.status='active' AND o.status='active' AND (m.expires_at IS NULL OR julianday(m.expires_at)>julianday('now'))";
@@ -19,7 +20,7 @@ export function courseDiscoverySql(code: string, actor?: CatalogueActor | null) 
   const own = audienceSql("course", code, actor), parent = audienceSql("programme", "p.code", actor);
   // Programme-only modules inherit their programme audience. Public catalogues
   // list the qualification instead of separately advertising its modules.
-  if (!actor) return { sql: own.sql + " AND COALESCE(json_extract(c.design_json,'$.enrolmentMode'),'open')<>'programme'", values: own.values };
+  if (!actor) return { sql: own.sql + " AND " + nonSampleOfferingSql("c.code") + " AND COALESCE(json_extract(c.design_json,'$.enrolmentMode'),'open')<>'programme'", values: own.values };
   if (actor.role !== "learner") return own;
   const inherited = "COALESCE(json_extract(c.design_json,'$.enrolmentMode'),'open')<>'programme' OR EXISTS(SELECT 1 FROM academic_programmes p, json_each(p.config_json,'$.courses') j WHERE json_extract(j.value,'$.code')=" + code + " AND p.status IN ('active','superseded','closed') AND " + parent.sql + ") OR EXISTS(SELECT 1 FROM enrollments old WHERE old.course_code=" + code + " AND old.user_email=? AND json_valid(old.course_snapshot_json) AND COALESCE(json_extract(json_extract(old.course_snapshot_json,'$.design_json'),'$.enrolmentMode'),'open')<>'programme')";
   return { sql: own.sql + " AND (" + inherited + ")", values: [...own.values, ...parent.values, actor.email] };
