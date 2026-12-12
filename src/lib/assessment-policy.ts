@@ -32,6 +32,15 @@ export type AssessmentConfigRecord = {
   defaultAiModel?: "luna" | "terra" | "auto";
 };
 
+export const MAX_ASSESSMENT_BANK_SIZE = 100;
+export const MAX_ASSESSMENT_ATTEMPTS = 20;
+export const assessmentQuestionLimit = (value: unknown, fallback = MAX_ASSESSMENT_BANK_SIZE) =>
+  Math.min(MAX_ASSESSMENT_BANK_SIZE, Math.max(1, Math.floor(Number(value) || fallback)));
+export function approvedAssessmentQuestions<T extends Pick<AssessmentQuestionRecord, "approved" | "previewed">>(questions: T[] = [], limit?: number) {
+  const approved = questions.filter(question => question.approved === true && question.previewed === true);
+  return limit === undefined ? approved : approved.slice(0, assessmentQuestionLimit(limit));
+}
+
 const AI_TYPES = new Set(["short answer", "essay", "scenario response", "oral defence prompt", "evidence upload prompt", "practical assignment"]);
 const normalizedType = (value: string) => value.trim().toLowerCase();
 const same = (a: unknown, b: unknown) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
@@ -49,7 +58,7 @@ export function gradingModeForQuestion(question: AssessmentQuestionRecord): Asse
 }
 
 export function allowedAttempts(config: AssessmentConfigRecord) {
-  return Math.min(20, Math.max(1, Number(String(config.attempts ?? "1").match(/\d+/)?.[0]) || 1));
+  return Math.min(MAX_ASSESSMENT_ATTEMPTS, Math.max(1, Number(String(config.attempts ?? "1").match(/\d+/)?.[0]) || 1));
 }
 
 export function assessmentPassMark(config: AssessmentConfigRecord) {
@@ -57,7 +66,7 @@ export function assessmentPassMark(config: AssessmentConfigRecord) {
 }
 
 export function learnerSafeAssessmentConfig(config: AssessmentConfigRecord, limit = 100) {
-  const approved = (config.questions ?? []).filter((q) => q.approved === true && q.previewed === true).slice(0, limit);
+  const approved = approvedAssessmentQuestions(config.questions, limit);
   return {
     passMark: assessmentPassMark(config),
     attempts: String(allowedAttempts(config)),
@@ -145,20 +154,25 @@ export function gradeRuleQuestions(questions: AssessmentQuestionRecord[], answer
 export const gradeAutomaticQuestions = gradeRuleQuestions;
 
 export function validateAssessmentForPublication(config: AssessmentConfigRecord, limit = 100) {
-  const allQuestions = (config.questions ?? []).slice(0, limit);
-  const questions = allQuestions.filter((q) => q.approved === true && q.previewed === true);
+  const allQuestions = config.questions ?? [];
+  const questions = approvedAssessmentQuestions(allQuestions, limit);
   const issues: string[] = [];
-  if (allQuestions.length > 0 && questions.length === 0) issues.push("Preview and approve at least one question for the learner assessment.");
+  if (!questions.length) issues.push("Preview and approve at least one question for the learner assessment.");
+  const ids = new Set<string>();
   allQuestions.forEach((q, index) => {
+    if (q.approved !== true) return;
     const label = `Question ${index + 1}`;
-    if (!q.previewed) issues.push(`${label} must be previewed before it can be approved.`);
-    if (!q.approved) issues.push(`${label} must be approved before it can enter the learner assessment.`);
-  });
-  questions.forEach((q, index) => {
-    const label = `Question ${index + 1}`;
+    if (q.previewed !== true) { issues.push(`${label} must be previewed before it can be included.`); return; }
     if (!q.id || !q.prompt?.trim()) issues.push(`${label} needs an ID and prompt.`);
+    if (ids.has(q.id)) issues.push(`${label} shares an ID with another approved question.`);
+    ids.add(q.id);
     if (!q.outcomeIds?.length) issues.push(`${label} must map to a learning outcome.`);
-    if (["multiple choice", "video question"].includes(normalizedType(q.type)) && q.options?.length && !q.options.includes(q.correctAnswer ?? "")) issues.push(`${label} must have a correct answer that matches one of its options.`);
+    const type = normalizedType(q.type);
+    if (type === "multiple choice" || type === "true / false" || type === "video question" && q.options?.length) {
+      const options = type === "true / false" && !q.options?.length ? ["True", "False"] : q.options ?? [];
+      if (options.length < 2 || options.some(option => !option.trim()) || new Set(options.map(option => option.trim().toLowerCase())).size !== options.length) issues.push(`${label} needs at least two distinct, non-empty answer options.`);
+      if (!options.includes(q.correctAnswer ?? "")) issues.push(`${label} must have a correct answer that matches one of its options.`);
+    }
     if (questionNeedsAi(q)) {
       if (!q.scheme?.trim() || q.scheme.trim().length < 20) issues.push(`${label} requires a marking rubric for AI grading.`);
     } else if (["matching", "drag and drop", "picture matching"].includes(normalizedType(q.type))) {

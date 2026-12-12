@@ -19,7 +19,8 @@ globalThis.fetch=async (url,options)=>{
     const invalid=String(options.body).includes('invalid-format-request')&&!failedOnce;
     if(invalid)failedOnce=true;
     const request=JSON.parse(String(options.body));
-    const output=request.input.includes('SOURCE-BASED READING')?{title:'Evidence decisions',outcomes:[{statement:'Evaluate evidence for procurement decisions.',skill:'Appraisal',assessmentMethod:'Case'}],sections:[{title:'Evidence',description:'Evaluate the source of evidence.',lessonHtml:'<p>Review the reliability of evidence before deciding.</p>',activityTitle:'Practice',activityInstructions:'Review evidence.',videoSearchQuery:'evidence',openResourceQuery:'evidence',outcomeIndexes:[0],alignmentReason:'Evidence review supports the outcome.',sourceExcerpt:'Document evidence supports transparent decisions.'}],assessmentQuestions:[]}:{reply:'What skills should the participants demonstrate?',title:'Ghana procurement practice',idea:'Practical procurement for officers in Ghana.',audience:'Procurement officers',goals:'Evaluate evidence',level:'applied',durationHours:invalid?'twenty-four':24,deliveryMode:'asynchronous',awardType:'CPD',sectionCount:4,recommendations:Array.from({length:12},(_,index)=>\`Suggestion \${index+1}\`)};
+    const question=(prompt,correctAnswer)=>({type:'Multiple choice',prompt,options:['Check the original record','Rely on an assumption'],correctAnswer,points:2,scheme:'Award two marks for the verified source.',feedbackCorrect:'The original record can be checked.',feedbackIncorrect:'Check independent evidence.',learnerAdvice:'Compare the provenance of both sources.',outcomeIndexes:[0]});
+    const output=request.text.format.name==='assessment_questions'?{assessmentQuestions:[question('Which is the original question?','Check the original record'),question('Which source should a procurement officer verify first?','Check the original record'),question('What should support the selection of a supplier?','A missing option')],warnings:[]}:request.input.includes('SOURCE-BASED READING')?{title:'Evidence decisions',outcomes:[{statement:'Evaluate evidence for procurement decisions.',skill:'Appraisal',assessmentMethod:'Case'}],sections:[{title:'Evidence',description:'Evaluate the source of evidence.',lessonHtml:'<p>Review the reliability of evidence before deciding.</p>',activityTitle:'Practice',activityInstructions:'Review evidence.',videoSearchQuery:'evidence',openResourceQuery:'evidence',outcomeIndexes:[0],alignmentReason:'Evidence review supports the outcome.',sourceExcerpt:'Document evidence supports transparent decisions.'}],assessmentQuestions:[]}:{reply:'What skills should the participants demonstrate?',title:'Ghana procurement practice',idea:'Practical procurement for officers in Ghana.',audience:'Procurement officers',goals:'Evaluate evidence',level:'applied',durationHours:invalid?'twenty-four':24,deliveryMode:'asynchronous',awardType:'CPD',sectionCount:4,recommendations:Array.from({length:12},(_,index)=>\`Suggestion \${index+1}\`)};
     return Response.json({output_text:JSON.stringify(output),usage:{input_tokens:20,output_tokens:30}});
   }
   return original(url,options);
@@ -118,6 +119,22 @@ try {
   result=await api('owner','/api/courses?code=UCC-ACCESS-PERSIST-TEST');saved=result.data.courses.find(course=>course.code==='UCC-ACCESS-PERSIST-TEST');
   assert.equal(saved.materials[0].accessibilityChecked,true);assert.equal(saved.materials[1].accessibilityChecked,true);assert.equal(saved.materials[1].transcriptPublished,true);
   checks.push('A saved course retains accessibility reviews and published transcripts after reload');
+  const assessmentRequest={courseCode:'E2E-NATIVE',title:'Evidence decisions',count:2,format:'Multiple choice',outcomes:[{id:'native-outcome',statement:'Evaluate evidence before selecting a supplier.'}],lessonContext:'Independent records support a defensible selection.',previousPrompts:['Which is the original question?']};
+  assert.equal((await api('learner','/api/course-ai/assessment',assessmentRequest)).response.status,403);
+  assert.equal((await api('outsider','/api/course-ai/assessment',assessmentRequest)).response.status,403);
+  assert.equal((await api('owner','/api/course-ai/assessment',{...assessmentRequest,count:9})).response.status,400);
+  const assessmentStart=await api('owner','/api/course-ai/assessment',assessmentRequest);assert.equal(assessmentStart.response.status,202,JSON.stringify(assessmentStart.data));
+  let questionJob;
+  for(let i=0;i<80;i++){const list=await api('owner','/api/course-ai/jobs?view=assessment&code=E2E-NATIVE');questionJob=list.data.jobs?.find(item=>item.id===assessmentStart.data.job.id);if(['completed','failed'].includes(questionJob?.status))break;await new Promise(r=>setTimeout(r,150));}
+  assert.equal(questionJob?.status,'completed',questionJob?.error);
+  const extra=questionJob.proposal.draft.assessmentConfig.questions;
+  assert.equal(extra.length,2);assert.deepEqual(extra[0].outcomeIds,['native-outcome']);
+  assert.ok(extra.every(item=>!item.approved&&!item.previewed));
+  assert.equal(extra[1].correctAnswer,'');assert.match(questionJob.proposal.warnings.join(' '),/needs its choices/i);
+  assert.equal(JSON.parse(readFileSync(capture,'utf8')).text.format.name,'assessment_questions');
+  assert.equal((await api('outsider','/api/course-ai/jobs?view=assessment&code=E2E-NATIVE')).data.jobs.length,0);
+  assert.equal((await api('owner','/api/course-ai/jobs?view=assessment&code=E2E-OTHER')).data.jobs.length,0);
+  checks.push('Additional AI questions use the chosen course outcomes, remove duplicates, flag invalid answers and remain private drafts');
   assert.deepEqual((await api('owner','/api/courses?code=E2E-NATIVE')).data,before);
   checks.push('Saved agent requests are owner-only, share AI usage limits and never modify the course');
   console.log(JSON.stringify({passed:checks.length,checks,liveAi:'No. The provider was simulated.'}));

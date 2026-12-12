@@ -52,3 +52,12 @@ test("an approved multiple-choice answer must match an offered option", () => {
   assert.equal(invalid.valid,false);
   assert.match(invalid.issues.join(' '),/matches one of its options/i);
 });
+
+test("questions still in draft do not take an assessment slot or block a valid approved bank", () => {
+  const draft = { ...questions[0], id: "draft", correctAnswer: "", approved: false, previewed: false };
+  const config = { questions: [draft, ...questions] };
+  assert.equal(validateAssessmentForPublication(config, 1).valid, true);
+  assert.deepEqual(learnerSafeAssessmentConfig(config, 1).questions.map(question => question.id), ["q1"]);
+  assert.deepEqual(learnerSafeAssessmentConfig(config, 2).questions.map(question => question.id), ["q1", "q2"]);
+  assert.equal(validateAssessmentForPublication({ questions: [draft] }, 1).valid, false);
+});

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { allowedAttempts, assessmentPassMark, type AssessmentConfigRecord } from "@/lib/assessment-policy";
+import { allowedAttempts, approvedAssessmentQuestions, assessmentPassMark, type AssessmentConfigRecord } from "@/lib/assessment-policy";
 import { certificateTitle } from "@/lib/certificate-policy";
 import { fetchCourseCatalogue } from "@/lib/course-client";
 import { defaultCourseDesign, evaluateCourseQuality, type CourseDesign, type CourseMaterialRecord } from "@/lib/course-design";
@@ -70,7 +70,7 @@ function safeLink(value?: string) {
 export function CourseSubmissionDetails({ course }: { course: CourseReviewRecord }) {
   const design = course.design ?? defaultCourseDesign();
   const config = course.assessmentConfig ?? {};
-  const questions = (config.questions ?? []).filter(question => question.approved && question.previewed).slice(0, course.questionLimit || 10);
+  const questions = approvedAssessmentQuestions(config.questions, course.questionLimit || 10);
   const materials = course.materials ?? [];
   const activities = course.activities ?? [];
   return <div className="course-submission-details">

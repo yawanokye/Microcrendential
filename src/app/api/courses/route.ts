@@ -7,7 +7,7 @@ import { getRawDb } from "@/db/raw";
 import { requireActiveProfile } from "@/lib/accounts";
 import { evaluateCourseQuality, normalizeCourseDesign, type CourseMaterialRecord } from "@/lib/course-design";
 import { plainTextFromHtml, sanitizeReadableHtml } from "@/lib/document-content";
-import { learnerSafeAssessmentConfig, type AssessmentConfigRecord } from "@/lib/assessment-policy";
+import { approvedAssessmentQuestions, assessmentQuestionLimit, learnerSafeAssessmentConfig, type AssessmentConfigRecord } from "@/lib/assessment-policy";
 import { rejectCrossSiteMutation } from "@/lib/request-security";
 import { recordAudit } from "@/lib/audit";
 import { canDeleteCourseDraft, deleteStudioDraftRequest } from "@/lib/studio-draft-deletion";
@@ -151,9 +151,7 @@ function catalogueOnly(course: LearnerPresentedCourse) {
     assessmentConfig: {
       passMark: Number((course.assessmentConfig as { passMark?: number }).passMark) || 70,
       attempts: String((course.assessmentConfig as { attempts?: string }).attempts || "1"),
-      questionCount: Array.isArray((course.assessmentConfig as { questions?: unknown[] }).questions)
-        ? (course.assessmentConfig as { questions: unknown[] }).questions.length
-        : 0,
+      questionCount: approvedAssessmentQuestions((course.assessmentConfig as AssessmentConfigRecord).questions, course.questionLimit).length,
     },
   };
 }
@@ -214,7 +212,7 @@ function normalizedPayload(payload: Record<string, unknown>) {
   const assessmentModes = design.credentialStructure === "broader" ? [] : submittedAssessmentModes;
   const assessmentConfig = design.credentialStructure === "broader" ? { ...submittedAssessmentConfig, questions: [], questionFiles: [] } : submittedAssessmentConfig;
   const questions = Array.isArray(assessmentConfig.questions) ? assessmentConfig.questions : [];
-  const questionLimit = Math.min(100, Math.max(1, Number(payload.questionLimit) || 10));
+  const questionLimit = assessmentQuestionLimit(payload.questionLimit, 10);
   const quality = evaluateCourseQuality({ title, description, design, materials, questionCount: questions.slice(0, questionLimit).length, assessmentConfig: assessmentConfig as AssessmentConfigRecord, activities: activities as Parameters<typeof evaluateCourseQuality>[0]["activities"] });
   return { title, code, discipline, description, design, materials, activities, assessmentModes, assessmentConfig, questionLimit, quality };
 }
