@@ -56,7 +56,7 @@ export function AiStudioHome({ onStartNew, onOpenAgent, onOpenRequests, onReview
   const taskState = {complete:"Completed",current:"Next",waiting:"In progress",upcoming:"Not started",skipped:"Not required",unrecorded:"Not recorded"} as const;
 
   return <section className="studio-ai-home" aria-labelledby="studio-ai-home-title">
-    <div className="studio-ai-home-heading"><span><Sparkles aria-hidden="true" /></span><div><p className="eyebrow">OPTIONAL AI COURSE DESIGN</p><h3 id="studio-ai-home-title">Create or find your AI course work</h3><p>Describe a course, review the outline and lessons, then apply and save the draft.</p></div></div>
+    <div className="studio-ai-home-heading"><span><Sparkles aria-hidden="true" /></span><div><p className="eyebrow">OPTIONAL AI COURSE DESIGN</p><h3 id="studio-ai-home-title">AI course design</h3><p>Describe your course, approve the outline, then review and save the generated lessons and assessment.</p></div></div>
     <div className="studio-ai-home-actions"><button type="button" className="dialog-primary" disabled={backupBusy} onClick={onStartNew}>{backupBusy ? "Keeping a working copy…" : "Start a new course with AI"}</button><button type="button" className="secondary-action" onClick={onOpenAgent}>Use AI with the open course</button></div>
     <section className="studio-ai-progress" aria-labelledby="studio-ai-progress-title">
       <div className="studio-ai-progress-heading"><div><h4 id="studio-ai-progress-title">AI course design progress</h4><p>{journey?.title || activeJob?.proposal?.draft?.title || "Your current AI course design"}</p></div><span>Progress in this browser tab</span></div>

@@ -123,7 +123,10 @@ export async function POST(request: Request) {
         sourceNote += ` Additional document: ${file.name}. ${extracted.note || "Text was extracted for this request."}${added.length < extracted.text.length ? " The document exceeded the source limit, so only part was included." : ""}`;
       }
     }
-    const input: GenerateInput = { mode,provider,sourceText,sourceTotalCharacters,sourceSpans,sourceNote,sectionCount,preferredTitle,preferredDiscipline,sourceFile,readingSource,media,targetMaterialId:field(form,"targetMaterialId",80),targetCourseCode:field(form,"targetCourseCode",80),stage:field(form,"stage",20)==="outline"?"outline":"lessons",brief:sectionedRedesign?undefined:brief,action:field(form,"action",1000),approvedOutline:field(form,"approvedOutline",24000) };
+    const purpose = field(form, "authoringPurpose", 20);
+    const input: GenerateInput = { mode,provider,
+      ...(purpose === "cpd" || purpose === "workplace" ? { authoringPurpose: purpose } : {}),
+      ...(field(form, "employeesOnly", 8) === "true" ? { employeesOnly: true } : {}),sourceText,sourceTotalCharacters,sourceSpans,sourceNote,sectionCount,preferredTitle,preferredDiscipline,sourceFile,readingSource,media,targetMaterialId:field(form,"targetMaterialId",80),targetCourseCode:field(form,"targetCourseCode",80),stage:field(form,"stage",20)==="outline"?"outline":"lessons",brief:sectionedRedesign?undefined:brief,action:field(form,"action",1000),approvedOutline:field(form,"approvedOutline",24000) };
     if (sectionedRedesign) {
       if (!input.targetCourseCode) return Response.json({error:"Open a saved course before redesigning it."},{status:400});
       input.generationStrategy = "sectioned";

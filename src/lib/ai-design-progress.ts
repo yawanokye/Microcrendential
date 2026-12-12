@@ -1,3 +1,5 @@
+import type { CourseAuthoringPurpose } from "./course-design";
+
 export type AiJourneyPhase = "describe" | "agent_reply" | "brief" | "outline" | "lessons" | "applied" | "saved" | "submitted";
 export type AiJourney = {
   phase: AiJourneyPhase;
@@ -7,6 +9,8 @@ export type AiJourney = {
   title?: string;
   outlineApproved?: boolean;
   separate?: boolean;
+  purpose?: CourseAuthoringPurpose;
+  employeesOnly?: boolean;
   courseId?: number | null;
   revisionId?: number | null;
 };
@@ -71,5 +75,5 @@ export function readAiJourney(value: unknown): AiJourney | null {
   if (!["describe","agent_reply","brief","outline","lessons","applied","saved","submitted"].includes(String(item.phase))) return null;
   const text=(key:string) => typeof item[key] === "string" ? String(item[key]).slice(0,240) : undefined;
   const number=(key:string) => typeof item[key] === "number" && Number.isSafeInteger(item[key]) && Number(item[key]) > 0 ? Number(item[key]) : null;
-  return {phase:item.phase as AiJourneyPhase,jobId:text("jobId"),agentId:text("agentId"),mode:text("mode"),title:text("title"),outlineApproved:item.outlineApproved===true,separate:item.separate===true,courseId:number("courseId"),revisionId:number("revisionId")};
+  return {phase:item.phase as AiJourneyPhase,jobId:text("jobId"),agentId:text("agentId"),mode:text("mode"),title:text("title"),outlineApproved:item.outlineApproved===true,separate:item.separate===true,...(item.purpose === "cpd" || item.purpose === "workplace" ? { purpose: item.purpose } : {}),...(item.employeesOnly === true ? { employeesOnly:true } : {}),courseId:number("courseId"),revisionId:number("revisionId")};
 }

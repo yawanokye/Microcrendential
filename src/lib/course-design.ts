@@ -24,7 +24,11 @@ export type ProgrammeInitiationSource = "code" | "academic_unit" | "joint" | "ex
 export type CredentialStructure = "standalone" | "component" | "broader";
 export type ComponentOutcomeMapping = { broaderOutcomeId: string; componentCourseCode: string; componentOutcomeIds: string[] };
 
+export type CourseAuthoringPurpose = "course" | "cpd" | "workplace";
+
 export type CourseDesign = {
+  authoringPurpose?: CourseAuthoringPurpose;
+  initialAudience?: "private";
   offeringType: "microcredential" | "programme_course";
   category: "credit" | "professional" | "rpl";
   deliveryPattern: "asynchronous" | "synchronous" | "blended";
@@ -133,6 +137,19 @@ export const defaultCourseDesign = (): CourseDesign => ({
   sections: [{ id: "section-1", title: "Orientation and foundations", description: "Course orientation, essential concepts and the first guided practice." }],
 });
 
+/** Starting settings only. The saved catalogue policy controls access. */
+export function courseDesignForPurpose(purpose: CourseAuthoringPurpose = "course", employeesOnly = false): CourseDesign {
+  const design = defaultCourseDesign();
+  if (purpose === "course" && !employeesOnly) return design;
+  return {
+    ...design,
+    ...(purpose !== "course" ? { authoringPurpose: purpose } : {}),
+    ...(employeesOnly || purpose === "workplace" ? { initialAudience: "private" } : {}),
+    certificate: purpose === "cpd" ? { ...design.certificate, awardType: "cpd_achievement", cpdHours: design.expectedHours } : design.certificate,
+    delivery: purpose === "workplace" ? { ...design.delivery, markingMode: "human" } : design.delivery,
+  };
+}
+
 const cleanList = (value: unknown, maximum = 20) => Array.isArray(value)
   ? value.map((item) => String(item ?? "").trim()).filter(Boolean).slice(0, maximum)
   : [];
@@ -167,6 +184,8 @@ export function normalizeCourseDesign(value: unknown): CourseDesign {
   const certificateFeeGhs = Math.min(1_000_000, Math.max(0, Number(input.certificateFeeGhs) || 0));
   const creditValue = Math.min(60, Math.max(0, Number(input.creditValue) || 0));
   return {
+    ...(input.authoringPurpose === "cpd" || input.authoringPurpose === "workplace" ? { authoringPurpose: input.authoringPurpose } : {}),
+    ...(input.initialAudience === "private" || input.authoringPurpose === "workplace" ? { initialAudience: "private" } : {}),
     offeringType: input.offeringType === "programme_course" ? "programme_course" : "microcredential",
     category: categories.has(input.category as CourseDesign["category"]) ? input.category as CourseDesign["category"] : fallback.category,
     deliveryPattern: deliveries.has(input.deliveryPattern as CourseDesign["deliveryPattern"]) ? input.deliveryPattern as CourseDesign["deliveryPattern"] : fallback.deliveryPattern,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { BookOpen, ChevronDown, ClipboardList, GraduationCap, HelpCircle, Library, LogOut, NotebookPen, Settings, ScrollText, TrendingUp } from "lucide-react";
+import { BookOpen, CalendarDays, ChevronDown, ClipboardList, GraduationCap, HelpCircle, Library, LogOut, NotebookPen, Settings, ScrollText, TrendingUp } from "lucide-react";
 
 export function LearnerAccountMenu({ name, initials, onProfile }: {name:string;initials:string;onProfile:()=>void}) {
   const menu=useRef<HTMLDetailsElement>(null),trigger=useRef<HTMLElement>(null);
@@ -15,6 +15,7 @@ export function LearnerAccountMenu({ name, initials, onProfile }: {name:string;i
     <summary className="profile-chip" ref={trigger} aria-label={`Account menu for ${name}`}><span>{initials||"UC"}</span><b>{name}</b><ChevronDown size={16} aria-hidden="true"/></summary>
     <nav className="portal-account-panel" aria-label="Learner account">
       <a href="/programmes"><GraduationCap/>My programmes</a>
+      <a href="/?view=calendar"><CalendarDays/>Calendar</a>
       <a href="/?view=notes"><NotebookPen/>My notes</a>
       <a href="/programmes?record=transcripts"><ScrollText/>Transcripts</a>
       <a href="/programmes?record=progress"><TrendingUp/>Academic progress</a>
