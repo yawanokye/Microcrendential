@@ -60,5 +60,13 @@ jobs:
           CODEX_PRIMARY_RUNTIME_NODE_MODULES: ${{ runner.temp }}/ucc-browser-tools/node_modules
           TEST_ARTIFACT_DIR: ${{ runner.temp }}/ucc-lab-checks
         run: npm run test:labs
+      - name: Check the manual course journey and studio draft permissions
+        env:
+          CODEX_PRIMARY_RUNTIME_NODE_MODULES: ${{ runner.temp }}/ucc-browser-tools/node_modules
+        run: npm run test:studio:journey
+      - name: Check learner calendar views and schedule permissions
+        env:
+          CODEX_PRIMARY_RUNTIME_NODE_MODULES: ${{ runner.temp }}/ucc-browser-tools/node_modules
+        run: npm run test:calendar
       - name: Require browser checks to pass
         run: test "${{ steps.discovery.outcome }}" = success && test "${{ steps.learner.outcome }}" = success && test "${{ steps.agent.outcome }}" = success

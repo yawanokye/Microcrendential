@@ -4,7 +4,7 @@ import { interactiveIssues, normalizeInteractive } from "./interactive-activitie
 import { sourceReferences, type SourceSpan } from "./course-source";
 import type { AiVerification } from "./course-ai-verification";
 import { createSign } from "node:crypto";
-import { defaultCourseDesign, type CourseDesign, type CourseMaterialRecord, type LearningOutcome } from "@/lib/course-design";
+import { defaultCourseDesign, type CourseAuthoringPurpose, type CourseDesign, type CourseMaterialRecord, type LearningOutcome } from "@/lib/course-design";
 import { escapeHtml, sanitizeReadableHtml, textToReadableHtml } from "@/lib/document-content";
 import { safeLibraryUrl, type LibraryResource } from "./open-library-policy";
 import { AGENT_RESPONSE_ERROR, agentPrompt, agentReplySchema, agentResponseJsonSchema, type AgentMessage, type AgentReply, type summarizeCourseForAgent } from "./course-ai-agent";
@@ -102,6 +102,8 @@ export type GenerateInput = {
   sourceSpans?: SourceSpan[];
   sourceNote?: string;
   verification?: boolean;
+  authoringPurpose?: CourseAuthoringPurpose;
+  employeesOnly?: boolean;
   generationStrategy?: "sectioned";
   resourceOptions?: { videos: boolean; readings: boolean };
   sectionTopic?: string;
@@ -285,6 +287,12 @@ export function normalizePlan(result: Awaited<ReturnType<typeof callOpenAi> | Re
   if(["foundation","applied","advanced"].includes(input.brief?.level||""))design.level=input.brief!.level as CourseDesign["level"];
   if(["asynchronous","synchronous","blended"].includes(input.brief?.deliveryMode||""))design.deliveryPattern=input.brief!.deliveryMode as CourseDesign["deliveryPattern"];
   if(input.brief?.awardType){const awards:Record<string,CourseDesign["certificate"]["awardType"]>={Microcredential:"microcredential_achievement",Participation:"cpd_participation",Attendance:"attendance",CPD:"cpd_achievement"};design.certificate.awardType=awards[input.brief.awardType]||"microcredential_achievement";if(input.brief.awardType==="CPD"||input.brief.awardType==="Participation")design.certificate.cpdHours=design.expectedHours;}
+  if (input.authoringPurpose === "cpd" || input.authoringPurpose === "workplace") design.authoringPurpose = input.authoringPurpose;
+  if (input.employeesOnly || input.authoringPurpose === "workplace") design.initialAudience = "private";
+  if (input.authoringPurpose === "workplace") design.delivery = { ...design.delivery, markingMode: "human" };
+  if (input.authoringPurpose === "cpd" && !design.certificate.awardType.startsWith("cpd_")) {
+    design.certificate = { ...design.certificate, awardType: "cpd_achievement", cpdHours: design.expectedHours };
+  }
   const materials: CourseMaterialRecord[] = []; const activities: StructuredLearningActivity[] = [];
   const mapIndexes = (indexes: unknown) => [...new Set((Array.isArray(indexes) ? indexes : []).filter(v => Number.isInteger(v) && v >= 0 && v < rawOutcomes.length).map(v => `ai-outcome-${v + 1}`).filter(id => outcomes.some(o => o.id === id)))];
   if (input.mode === "media" && input.sourceFile) materials.push({ id: "ai-source-media", title: trim(input.sourceFile.name.replace(/\.[^.]+$/, ""), 240) || "Original media", kind: "Watch", source: "Facilitator-supplied media", fileKey: input.sourceFile.key, fileName: input.sourceFile.name, mimeType: input.sourceFile.mimeType, sectionId: sections[0].id, sectionTitle: sections[0].title, unitTitle: "Original media", estimatedMinutes: 15, outcomeIds: [outcomes[0].id], accessibilityChecked: false, required: true, license: "Rights, transcript and accessibility require facilitator review" });

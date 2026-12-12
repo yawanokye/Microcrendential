@@ -36,6 +36,7 @@ try {
   const workspace=page.getByRole('navigation',{name:'Facilitator workspace'});
   const showEditor=()=>workspace.getByRole('button',{name:'Course editor',exact:true}).click();
   const showCreate=()=>workspace.getByRole('button',{name:'AI & import',exact:true}).click();
+  await page.getByRole("button",{name:"Start manually",exact:true}).click();
   await checkFeeNotice();assert.equal(await page.locator('.course-agent').isVisible(),false);
   const blueprintIssues=page.getByRole('region',{name:'Items needing attention in Blueprint'});
   await blueprintIssues.getByRole('button',{name:'Complete programme record'}).click();
@@ -45,7 +46,7 @@ try {
   await blueprintIssues.getByRole('button',{name:'Complete programme record'}).waitFor({state:'hidden'});
   await page.getByLabel('Originating unit').fill('');await page.getByLabel('Programme home').fill('');
   checks.push('Current-stage issues offer red, keyboard-focusable actions that lead to the missing field and update when corrected');
-  await showCreate();await page.getByRole('button',{name:/Use the AI Course Design Agent/}).click();const agent=page.locator('.course-agent');await agent.getByRole('heading',{name:'AI Course Design Agent'}).waitFor();
+  await workspace.getByRole('button',{name:'New course',exact:true}).click();await page.getByRole('button',{name:'Start with AI',exact:true}).click();const agent=page.locator('.course-agent');await agent.getByRole('heading',{name:'AI Course Design Agent'}).waitFor();
   assert.equal(await agent.getByLabel('Attach a module, notes or slides').count(),1);
   const taskbar=page.locator('.studio-ai-progress');await taskbar.getByRole('button',{name:'Next: Describe the course'}).waitFor();await taskbar.getByRole('button',{name:'Next: Describe the course'}).click();await page.waitForFunction(()=>document.activeElement?.id==='course-agent-message');
   await page.locator('.ai-provider-status').getByText(/No daily limit is set/).waitFor();assert.equal(await page.getByLabel('Provider',{exact:true}).count(),0);assert.match(await agent.locator('.course-agent-notice').first().innerText(),/sent to the configured AI service/i);
@@ -68,6 +69,9 @@ try {
   assert.doesNotMatch(await dialog.innerText(),/\bopenai\b|\bvertex\b|\bgpt-\S+/i);
   let titles=dialog.getByLabel('Section title');assert.equal(await titles.nth(0).inputValue(),'Evaluate evidence');await dialog.getByRole('button',{name:'Move Evaluate evidence down'}).click();titles=dialog.getByLabel('Section title');assert.equal(await titles.nth(0).inputValue(),'Apply criteria');await dialog.getByRole('button',{name:'Keep current draft'}).click();
   await taskbar.getByRole('button',{name:'Next: Review the outline'}).click();await page.getByRole('dialog').getByRole('heading',{name:'Approve the course outline'}).waitFor();await page.getByRole('dialog').getByRole('button',{name:'Keep current draft'}).click();
+  await showEditor();await page.getByLabel('Jump to any stage').selectOption('details');
+  await page.getByLabel('Course title',{exact:true}).fill('Facilitator working title');
+  await showCreate();
   const existingTitle=await page.locator('.studio-command-bar h2').innerText();await saved.filter({hasText:'lessons'}).getByRole('button',{name:'Review saved proposal'}).click();dialog=page.getByRole('dialog');
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
   checks.push('Facilitators can reorder an outline, preserve an existing course and undo approved draft changes');
@@ -114,8 +118,8 @@ try {
   assert.equal(await page.locator('.course-portfolio article').filter({hasText:'E2E-NATIVE'}).isVisible(),false);
   await page.getByRole('button',{name:'Published',exact:true}).click();await page.locator('.course-portfolio article').filter({hasText:'E2E-NATIVE'}).waitFor();
   await page.getByRole('button',{name:/Needs attention/}).click();await savedCourse.getByRole('button',{name:'Review and continue'}).click();
-  await page.getByRole('heading',{name:'Complete the remaining quality checks'}).waitFor();
-  checks.push('Saved courses separate drafts needing attention from published courses and open directly to their review checks');
+  await page.locator('.studio-primary-next').getByRole('button',{name:/^Next:/}).waitFor();
+  checks.push('Saved courses separate drafts needing attention from published courses and resume at the first outstanding stage');
   await showCreate();await taskbar.getByRole('button',{name:'Next: Review course for approval'}).click();await page.locator('.studio-command-bar h2').filter({hasText:'Procurement evidence and responsible decisions'}).waitFor();
   assert.equal(await page.locator('.studio-command-bar h2').innerText(),'Procurement evidence and responsible decisions');
   await page.getByLabel('Jump to any stage').selectOption('content');await page.getByRole('heading',{name:'Add, preview and revise learning content beneath each section'}).waitFor();

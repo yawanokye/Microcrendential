@@ -10,6 +10,7 @@ import { plainTextFromHtml, sanitizeReadableHtml } from "@/lib/document-content"
 import { learnerSafeAssessmentConfig, type AssessmentConfigRecord } from "@/lib/assessment-policy";
 import { rejectCrossSiteMutation } from "@/lib/request-security";
 import { recordAudit } from "@/lib/audit";
+import { canDeleteCourseDraft, deleteStudioDraftRequest } from "@/lib/studio-draft-deletion";
 import { getLtiTool, validateToolTarget } from "@/lib/lti-platform";
 import { learnerInteractive } from "@/lib/interactive-activities";
 import { ensureStructuredLearningActivities } from "@/lib/structured-learning-activities";
@@ -259,11 +260,12 @@ export async function GET(request: Request) {
     return {...course, billing: terms, ...(account.profile!.role==="learner"?{finance:learnerFinance("course",course.code,account.profile!.email)}:{}), design:{...course.design,priceGhs:terms.enrollmentPesewas/100,certificateFeeGhs:terms.certificatePesewas/100,...(parent&&!audienceAllowed("course",parent,account.profile)?{broaderCredentialCode:"",broaderCredentialTitle:"",broaderCredentialRequiredCodes:[]}: {})}};
   });
   if(account.profile.role==="learner") { const courses=[];for(const course of presented.filter(c=>c.design.credentialStructure!=="broader")){const enrolled=await enrolledCourse(account.profile.email,course.code);const safe=learnerVisibleCourse(course);if(enrolled){const record=await learnerCourseRecord(account.profile.email,course.code);const design=course.design;if(design.delivery.identityRequired==="before_learning"&&account.profile.identity_status!=="verified"){courses.push({...catalogueOnly(safe),enrolled:true,identityRequired:true});}else courses.push({...safe,enrolled:true,progress:record?.progress??0,resumeUrl:record?.resumeUrl,lastActivityAt:record?.lastActivityAt,assessmentConfig:learnerSafeAssessmentConfig(course.assessmentConfig as AssessmentConfigRecord,course.questionLimit)});}else courses.push(catalogueOnly(safe));}return Response.json({courses,nextOffset});}
+  const canDelete = db.read(native => new Set(rows.results.filter(row => canDeleteCourseDraft(native, row, account.profile!.email)).map(row => row.id)));
   const staffCourses=[];
   for(const course of presented) {
     const canView=await coursePermission(account.profile,course.code,"view");
     const canEdit=await coursePermission(account.profile,course.code,"teach");
-    staffCourses.push(canView?{...course,canEdit,canView:true}:{...catalogueOnly(learnerVisibleCourse(course)),canEdit:false,canView:false});
+    staffCourses.push(canView?{...course,canEdit,canDelete:canDelete.has(course.id),canView:true}:{...catalogueOnly(learnerVisibleCourse(course)),canEdit:false,canView:false});
   }
   return Response.json({ courses: staffCourses, nextOffset });
 }
@@ -278,13 +280,20 @@ export async function POST(request: Request) {
   if (!course.title || !course.code || !course.discipline) return Response.json({ error: "Course title, code and discipline are required." }, { status: 400 });
   const submissionMode = payload.submissionMode === "review" ? "review" : "draft";
   if (submissionMode === "review") { const error = validateForReview(course); if (error) return Response.json({ error, quality: course.quality }, { status: 400 }); const componentError = await validateBroaderComponentsForReview(course.design, course.code); if (componentError) return Response.json({ error: componentError, quality: course.quality }, { status: 400 }); }
-  const db = getRawDb(); const existing = await db.prepare("SELECT id FROM course_drafts WHERE code = ? LIMIT 1").bind(course.code).first();
-  if (existing) return Response.json({ error: "That course code is already in use. Choose a different code for this new course, or open the existing course.", errorCode: "COURSE_CODE_IN_USE" }, { status: 409 });
   const status = submissionMode === "review" ? "pending_review" : "draft";
-  const result = await db.prepare("INSERT INTO course_drafts (code, title, discipline, description, materials_json, activities_json, assessment_modes_json, assessment_config_json, design_json, gate_required, question_limit, certificate_enabled, status, created_by_email, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'pending_review' THEN CURRENT_TIMESTAMP ELSE NULL END, CURRENT_TIMESTAMP)")
-    .bind(course.code, course.title, course.discipline, course.description, JSON.stringify(course.materials), JSON.stringify(course.activities), JSON.stringify(course.assessmentModes), JSON.stringify(course.assessmentConfig), JSON.stringify(course.design), payload.gateRequired === false ? 0 : 1, course.questionLimit, payload.certificateEnabled === false ? 0 : 1, status, account.profile.email, status).run();
-  await recordAudit(account.profile.email,"course.created",{courseCode:course.code,status});
-  return Response.json({ course: { id: result.meta.last_row_id, code: course.code, title: course.title, discipline: course.discipline, status, versionNumber: 1 }, quality: course.quality }, { status: 201 });
+  const actor = account.profile;
+  const id = getRawDb().transaction(db => {
+    if (db.prepare("SELECT id FROM course_drafts WHERE code = ? LIMIT 1").get(course.code)) return null;
+    const result = db.prepare("INSERT INTO course_drafts (code, title, discipline, description, materials_json, activities_json, assessment_modes_json, assessment_config_json, design_json, gate_required, question_limit, certificate_enabled, status, created_by_email, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'pending_review' THEN CURRENT_TIMESTAMP ELSE NULL END, CURRENT_TIMESTAMP)")
+      .run(course.code, course.title, course.discipline, course.description, JSON.stringify(course.materials), JSON.stringify(course.activities), JSON.stringify(course.assessmentModes), JSON.stringify(course.assessmentConfig), JSON.stringify(course.design), payload.gateRequired === false ? 0 : 1, course.questionLimit, payload.certificateEnabled === false ? 0 : 1, status, actor.email, status);
+    if (course.design.initialAudience === "private") {
+      db.prepare("INSERT INTO offering_access(offering_kind,offering_code,visibility,updated_by) VALUES('course',?,'private',?)").run(course.code, actor.email);
+    }
+    return Number(result.lastInsertRowid);
+  });
+  if (id === null) return Response.json({ error: "That course code is already in use. Choose a different code for this new course, or open the existing course.", errorCode: "COURSE_CODE_IN_USE" }, { status: 409 });
+  await recordAudit(actor.email,"course.created",{courseCode:course.code,status});
+  return Response.json({ course: { id, code: course.code, title: course.title, discipline: course.discipline, status, versionNumber: 1 }, quality: course.quality }, { status: 201 });
 }
 
 export async function PUT(request: Request) {
@@ -297,7 +306,7 @@ export async function PUT(request: Request) {
   const existing = await db.prepare("SELECT created_by_email, status, version_number FROM course_drafts WHERE id = ? LIMIT 1").bind(id).first<{ created_by_email: string; status: string; version_number: number }>();
   if (!existing) return Response.json({ error: "Course draft was not found." }, { status: 404 });
   if (!await coursePermission(account.profile, (await db.prepare("SELECT code FROM course_drafts WHERE id=?").bind(id).first<{code:string}>())?.code||"", "teach")) return Response.json({ error: "You can edit only your own course drafts." }, { status: 403 });
-  if (existing.status === "active") return Response.json({ error: "An active course is locked. Create a new version through the quality-governance process." }, { status: 409 });
+  if (!["draft", "rejected"].includes(existing.status)) return Response.json({ error: "Only an editable course draft can be saved. Published work requires a controlled revision or an administrator decision." }, { status: 409 });
   if (existing.version_number !== expectedVersion) return Response.json({ error: "This draft changed in another session. Reload the latest version before saving." }, { status: 409 });
   const course = normalizedPayload(payload);
   const prior = await db.prepare("SELECT code,design_json FROM course_drafts WHERE id=?").bind(id).first<{code:string;design_json:string}>();
@@ -310,8 +319,8 @@ export async function PUT(request: Request) {
   const submissionMode = payload.submissionMode === "review" ? "review" : "draft";
   if (submissionMode === "review") { const error = validateForReview(course); if (error) return Response.json({ error, quality: course.quality }, { status: 400 }); const componentError = await validateBroaderComponentsForReview(course.design, course.code); if (componentError) return Response.json({ error: componentError, quality: course.quality }, { status: 400 }); }
   const status = submissionMode === "review" ? "pending_review" : "draft";
-  const result = await db.prepare("UPDATE course_drafts SET code = ?, title = ?, discipline = ?, description = ?, materials_json = ?, activities_json = ?, assessment_modes_json = ?, assessment_config_json = ?, design_json = ?, gate_required = ?, question_limit = ?, certificate_enabled = ?, status = ?, version_number = version_number + 1, submitted_at = CASE WHEN ? = 'pending_review' THEN CURRENT_TIMESTAMP ELSE submitted_at END, review_comment = CASE WHEN ? = 'pending_review' THEN NULL ELSE review_comment END, reviewed_by_email = CASE WHEN ? = 'pending_review' THEN NULL ELSE reviewed_by_email END, reviewed_at = CASE WHEN ? = 'pending_review' THEN NULL ELSE reviewed_at END, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND version_number = ?")
-    .bind(course.code, course.title, course.discipline, course.description, JSON.stringify(course.materials), JSON.stringify(course.activities), JSON.stringify(course.assessmentModes), JSON.stringify(course.assessmentConfig), JSON.stringify(course.design), payload.gateRequired === false ? 0 : 1, course.questionLimit, payload.certificateEnabled === false ? 0 : 1, status, status, status, status, status, id, expectedVersion).run();
+  const result = await db.prepare("UPDATE course_drafts SET code = ?, title = ?, discipline = ?, description = ?, materials_json = ?, activities_json = ?, assessment_modes_json = ?, assessment_config_json = ?, design_json = ?, gate_required = ?, question_limit = ?, certificate_enabled = ?, status = ?, version_number = version_number + 1, submitted_at = CASE WHEN ? = 'pending_review' THEN CURRENT_TIMESTAMP ELSE submitted_at END, review_comment = CASE WHEN ? = 'pending_review' THEN NULL ELSE review_comment END, reviewed_by_email = CASE WHEN ? = 'pending_review' THEN NULL ELSE reviewed_by_email END, reviewed_at = CASE WHEN ? = 'pending_review' THEN NULL ELSE reviewed_at END, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND version_number = ? AND status = ?")
+    .bind(course.code, course.title, course.discipline, course.description, JSON.stringify(course.materials), JSON.stringify(course.activities), JSON.stringify(course.assessmentModes), JSON.stringify(course.assessmentConfig), JSON.stringify(course.design), payload.gateRequired === false ? 0 : 1, course.questionLimit, payload.certificateEnabled === false ? 0 : 1, status, status, status, status, status, id, expectedVersion, existing.status).run();
   if (!result.meta.changes) return Response.json({ error: "The draft version changed before it could be saved." }, { status: 409 });
   await recordAudit(account.profile.email,"course.saved",{courseId:id,courseCode:course.code,status,version:expectedVersion+1});
   return Response.json({ course: { id, code: course.code, title: course.title, status, versionNumber: expectedVersion + 1 }, quality: course.quality });
@@ -384,3 +393,5 @@ export async function PATCH(request: Request) {
   await notifyTeachers(course.code,`course-decision-${payload.id}-${Date.now()}`,"Course governance decision",`The course status is ${payload.status}. Open the course studio to review the recorded decision.`);
   return Response.json({ updated: true, status: payload.status });
 }
+
+export function DELETE(request: Request) { return deleteStudioDraftRequest(request, "course"); }

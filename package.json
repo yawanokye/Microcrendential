@@ -1,6 +1,6 @@
 {
   "name": "ucc-microcredentials",
-  "version": "13.8.1",
+  "version": "13.8.2",
   "private": true,
   "engines": {
     "node": ">=22.19.0 <23"
@@ -20,6 +20,8 @@
     "pilot:check": "npm run lint && npm test && npm run typecheck && npm run build",
     "test:api": "node scripts/test-commercial-api.mjs",
     "test:browser": "node scripts/test-commercial-browser.mjs",
+    "test:calendar": "node scripts/test-learner-calendar.mjs",
+    "test:studio:journey": "node scripts/test-studio-journey.mjs",
     "test:studio:api": "node scripts/test-facilitator-studio-api.mjs",
     "test:agent:api": "node scripts/test-course-agent.mjs",
     "test:agent:browser": "node scripts/test-course-agent-browser.mjs",
