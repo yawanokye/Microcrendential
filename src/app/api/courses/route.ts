@@ -332,28 +332,31 @@ export async function PATCH(request: Request) {
   if (account.error || !account.profile) return account.error;
   const payload = await request.json() as {
     id?: number;
-    status?: "active" | "pending_review" | "rejected";
+    expectedVersion?: number;
+    status?: "active" | "rejected";
     comment?: string;
     approvalRecord?: {
       authorityName?: string; meetingDate?: string; reference?: string; decision?: "approved" | "approved_with_conditions";
       conditions?: string; conditionsSatisfied?: boolean; effectiveDate?: string; reviewDate?: string; documentReference?: string; certificatePreapproved?: boolean;
     };
   };
-  if (!payload.id || !["active", "pending_review", "rejected"].includes(payload.status ?? "")) return Response.json({ error: "Choose a course and valid review decision." }, { status: 400 });
+  if (!payload.id || !["active", "rejected"].includes(payload.status ?? "")) return Response.json({ error: "Choose a course and valid review decision." }, { status: 400 });
   const reviewComment = String(payload.comment ?? "").trim().slice(0, 4000);
   if (payload.status === "rejected" && !reviewComment) return Response.json({ error: "Add a review comment explaining what the facilitator must change before returning the course." }, { status: 400 });
   const active = payload.status === "active"; const db = getRawDb();
-  const course = await db.prepare("SELECT code, title, description, design_json, materials_json, activities_json, assessment_config_json, certificate_enabled, created_by_email, status FROM course_drafts WHERE id = ? LIMIT 1").bind(payload.id).first<{ code: string; title: string; description: string; design_json: string; materials_json: string; activities_json: string; assessment_config_json: string; certificate_enabled: number; created_by_email: string; status: string }>();
+  const course = await db.prepare("SELECT code, title, description, design_json, materials_json, activities_json, assessment_config_json, certificate_enabled, created_by_email, status, version_number, question_limit FROM course_drafts WHERE id = ? LIMIT 1").bind(payload.id).first<Pick<CourseRow, "code" | "title" | "description" | "design_json" | "materials_json" | "activities_json" | "assessment_config_json" | "certificate_enabled" | "created_by_email" | "status" | "version_number" | "question_limit">>();
   if (!course) return Response.json({ error: "Course was not found." }, { status: 404 });
+  if (course.status !== "pending_review" || (payload.expectedVersion !== undefined && payload.expectedVersion !== course.version_number)) {
+    return Response.json({ error: "The submission has changed or is no longer awaiting review. Close this review and refresh the queue." }, { status: 409 });
+  }
   if (active) {
     const design = normalizeCourseDesign(parseJson(course.design_json, {})); const materials = normalizeMaterials(parseJson(course.materials_json, []));
     const audienceError=await validateBroaderComponentsForReview(design,course.code);if(audienceError)return Response.json({error:audienceError},{status:409});
     const assessment = parseJson<AssessmentConfigRecord>(course.assessment_config_json, {});
     const activities=parseJson<Parameters<typeof evaluateCourseQuality>[0]["activities"]>(course.activities_json,[]);
     const externalError = await validateExternalActivities(materials,activities || []); if(externalError)return externalError;
-    const quality = evaluateCourseQuality({ title: course.title, description: course.description, design, materials, questionCount: assessment.questions?.length ?? 0, assessmentConfig:assessment,activities });
-    if (course.status !== "pending_review") return Response.json({ error: "Only a submitted course can be activated from a recorded committee decision.", quality }, { status: 409 });
-    if(!quality.ready)return Response.json({error:"Activation is blocked until every publish-readiness check passes.",quality},{status:409});
+    const quality = evaluateCourseQuality({ title: course.title, description: course.description, design, materials, questionCount: Math.min(course.question_limit || 10, assessment.questions?.length ?? 0), assessmentConfig:assessment,activities });
+    if(!quality.ready)return Response.json({error:"Publishing is blocked until every readiness check passes.",quality},{status:409});
     const approval = payload.approvalRecord ?? {};
     const authorityName = String(approval.authorityName ?? "").trim().slice(0, 300);
     const meetingDate = String(approval.meetingDate ?? "").trim().slice(0, 40);
@@ -365,14 +368,14 @@ export async function PATCH(request: Request) {
     if (decision === "approved_with_conditions" && !approval.conditionsSatisfied) return Response.json({ error: "Confirm that all approval conditions are satisfied before activation." }, { status: 409 });
     if (course.certificate_enabled && !approval.certificatePreapproved) return Response.json({ error: "Confirm that certificate issuance is pre-authorised for this approved programme before activation." }, { status: 409 });
   }
-  const decisionComment = reviewComment || (active ? "Committee decision recorded and programme activated." : null);
+  const decisionComment = reviewComment || (active ? "Academic approval recorded and course published." : null);
   const approval = payload.approvalRecord ?? {};
   const result = active
-    ? await db.prepare("UPDATE course_drafts SET status = ?, activated_by_email = ?, activated_at = CURRENT_TIMESTAMP, review_comment = ?, reviewed_by_email = ?, reviewed_at = CURRENT_TIMESTAMP, certificate_preapproved = ?, approval_authority = ?, approval_meeting_date = ?, approval_reference = ?, approval_decision = ?, approval_conditions = ?, approval_conditions_satisfied = ?, approval_effective_date = ?, approval_review_date = ?, approval_document_reference = ?, approval_recorded_by_email = ?, approval_recorded_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-      .bind(payload.status, account.profile.email, decisionComment, account.profile.email, approval.certificatePreapproved ? 1 : 0, String(approval.authorityName ?? "").trim().slice(0, 300), String(approval.meetingDate ?? "").trim().slice(0, 40), String(approval.reference ?? "").trim().slice(0, 240), approval.decision ?? null, String(approval.conditions ?? "").trim().slice(0, 4000) || null, approval.conditionsSatisfied ? 1 : 0, String(approval.effectiveDate ?? "").trim().slice(0, 40) || null, String(approval.reviewDate ?? "").trim().slice(0, 40) || null, String(approval.documentReference ?? "").trim().slice(0, 500) || null, account.profile.email, payload.id).run()
-    : await db.prepare("UPDATE course_drafts SET status = ?, activated_by_email = NULL, activated_at = NULL, review_comment = ?, reviewed_by_email = ?, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-      .bind(payload.status, decisionComment, account.profile.email, payload.id).run();
-  if (!result.meta.changes) return Response.json({ error: "Course was not found." }, { status: 404 });
+    ? await db.prepare("UPDATE course_drafts SET status = ?, activated_by_email = ?, activated_at = CURRENT_TIMESTAMP, review_comment = ?, reviewed_by_email = ?, reviewed_at = CURRENT_TIMESTAMP, certificate_preapproved = ?, approval_authority = ?, approval_meeting_date = ?, approval_reference = ?, approval_decision = ?, approval_conditions = ?, approval_conditions_satisfied = ?, approval_effective_date = ?, approval_review_date = ?, approval_document_reference = ?, approval_recorded_by_email = ?, approval_recorded_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending_review' AND version_number = ?")
+      .bind(payload.status, account.profile.email, decisionComment, account.profile.email, approval.certificatePreapproved ? 1 : 0, String(approval.authorityName ?? "").trim().slice(0, 300), String(approval.meetingDate ?? "").trim().slice(0, 40), String(approval.reference ?? "").trim().slice(0, 240), approval.decision ?? null, String(approval.conditions ?? "").trim().slice(0, 4000) || null, approval.conditionsSatisfied ? 1 : 0, String(approval.effectiveDate ?? "").trim().slice(0, 40) || null, String(approval.reviewDate ?? "").trim().slice(0, 40) || null, String(approval.documentReference ?? "").trim().slice(0, 500) || null, account.profile.email, payload.id, course.version_number).run()
+    : await db.prepare("UPDATE course_drafts SET status = ?, activated_by_email = NULL, activated_at = NULL, review_comment = ?, reviewed_by_email = ?, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending_review' AND version_number = ?")
+      .bind(payload.status, decisionComment, account.profile.email, payload.id, course.version_number).run();
+  if (!result.meta.changes) return Response.json({ error: "Another reviewer has already decided on this submission. Refresh the queue." }, { status: 409 });
   await recordAudit(account.profile.email,active?"course.activated_from_committee_record":"course.returned",{courseId:payload.id,courseCode:course.code,comment:decisionComment,approvalReference:active?payload.approvalRecord?.reference:null,approvalAuthority:active?payload.approvalRecord?.authorityName:null});
   if (active) {
     let activities: { id?: string; kind?: string; title?: string; instructions?: string; notebookKey?: string; notebookFileName?: string; templateUrl?: string; rubric?: string; maxMark?: number; passMark?: number; attemptsAllowed?: number; dueAt?: string; sectionId?: string; gradingMode?: string }[] = [];

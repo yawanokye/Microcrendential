@@ -16,6 +16,7 @@ import "./policy.css";
 import "./platform-mode.css";
 import "./course-learning-workspace.css";
 import "./learner-calendar.css";
+import "./course-approvals.css";
 import { PlatformModeBanner } from "@/components/platform-mode-banner";
 
 export const metadata: Metadata = {
