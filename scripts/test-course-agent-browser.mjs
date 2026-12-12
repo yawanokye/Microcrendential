@@ -172,8 +172,73 @@ try {
   await page.locator('.question-bank-item').first().getByRole('button',{name:'Edit',exact:true}).click();
   await page.getByRole('button',{name:'Save and preview for approval'}).click();
   await page.locator('.question-preview-dialog').getByRole('button',{name:'Approve for assessment'}).click();
-  await page.locator('.question-bank-item').first().getByText('Approved for assessment').waitFor();
+  await page.locator('.question-bank-item').first().getByText('Approved · included').waitFor();
   checks.push('Question editing leads directly to preview and facilitator approval');
+  const originalQuestionCount=await page.locator('.question-bank-item').count();
+  await page.getByLabel('Question selection',{exact:true}).selectOption('fixed');
+  await page.getByLabel('Questions per attempt',{exact:false}).fill('1');
+  await page.getByRole('button',{name:'Add question',exact:true}).click();
+  const questionEditor=page.locator('#question-editor');
+  const manualPrompt='Which additional evidence would strengthen this procurement decision?';
+  await questionEditor.getByLabel('Question or task').fill(manualPrompt);
+  await questionEditor.getByRole('button',{name:'Add answer option',exact:true}).click();
+  await questionEditor.getByLabel('Answer option 1',{exact:true}).fill('An unverified story');
+  await questionEditor.getByLabel('Answer option 2',{exact:true}).fill('An unrelated invoice');
+  await questionEditor.getByLabel('Answer option 5',{exact:true}).fill('An independently checked record');
+  await questionEditor.getByRole('radio',{name:'Option 5 is correct',exact:true}).check();
+  await questionEditor.getByRole('button',{name:'Remove option 2',exact:true}).click();
+  assert.equal(await questionEditor.getByRole('radio',{name:'Option 4 is correct',exact:true}).isChecked(),true);
+  await questionEditor.getByRole('button',{name:'Save and preview for approval'}).click();
+  await page.locator('.question-preview-dialog').getByRole('button',{name:'Approve for assessment'}).click();
+  const manualItem=page.locator('.question-bank-item').filter({hasText:manualPrompt});
+  await manualItem.getByText('Approved · outside attempt limit').waitFor();
+  await page.getByRole('button',{name:'Use all approved questions',exact:true}).click();
+  await manualItem.getByText('Approved · included').waitFor();
+  await page.getByLabel('Question selection',{exact:true}).selectOption('fixed');
+  await page.getByLabel('Questions per attempt',{exact:false}).fill('1');
+  await page.getByLabel('Marking workflow',{exact:true}).selectOption('assisted');
+  const newAiPrompt='Explain how you would resolve a conflict between two procurement records.';
+  let extraQuestionRequest;
+  await page.route('**/api/course-ai/assessment',route=>{extraQuestionRequest=route.request().postDataJSON();return route.fulfill({status:202,json:{job:{id:'extra-questions'}}});});
+  await page.route(url=>url.pathname==='/api/course-ai/jobs'&&url.searchParams.get('view')==='assessment',route=>route.fulfill({json:{jobs:extraQuestionRequest?[{
+    id:'extra-questions',status:'completed',createdAt:'2025-04-02',proposal:{draft:{assessmentConfig:{questions:[{id:'ai-question-extra',type:'Scenario response',prompt:newAiPrompt,options:[],points:2,scheme:'Marks are for checking both records against independent evidence.',outcomeIds:[extraQuestionRequest.outcomes[0].id]}]}},warnings:[]}
+  }]:[]}}));
+  await page.getByRole('button',{name:'Generate more with AI',exact:true}).click();
+  const extraDialog=page.getByRole('dialog',{name:'Draft more questions with AI'});
+  await extraDialog.getByLabel('Question format',{exact:true}).selectOption('Scenario response');
+  await extraDialog.getByLabel('Number of new questions',{exact:true}).selectOption('1');
+  await extraDialog.getByRole('button',{name:'Generate assessment questions',exact:true}).click();
+  await extraDialog.getByText(newAiPrompt,{exact:true}).waitFor();
+  assert.equal(extraQuestionRequest.format,'Scenario response');
+  assert.ok(extraQuestionRequest.previousPrompts.includes(manualPrompt));
+  await page.setViewportSize({width:390,height:640});
+  const addAi=extraDialog.getByRole('button',{name:'Add selected to question bank',exact:true});
+  try {
+    await page.waitForFunction(()=>{
+      const button=document.querySelector('.studio-assessment-ai-dialog .course-decision-footer button:last-child');
+      const rect=button?.getBoundingClientRect();
+      return rect&&rect.top>=0&&rect.bottom<=innerHeight;
+    },null,{timeout:6000});
+  } catch (error) {
+    console.error("Assessment dialog mobile layout:",await extraDialog.evaluate(element=>({
+      dialog:element.getBoundingClientRect().toJSON(),footer:element.querySelector("footer")?.getBoundingClientRect().toJSON(),
+      grid:getComputedStyle(element).gridTemplateRows,maxHeight:getComputedStyle(element).maxHeight,
+      body:element.querySelector(".course-decision-body")?.getBoundingClientRect().toJSON(),height:innerHeight,
+    })));throw error;
+  }
+  await addAi.click();await extraDialog.waitFor({state:'hidden'});
+  await page.setViewportSize({width:1280,height:900});
+  await page.locator('.question-bank-item').filter({hasText:newAiPrompt}).getByText('Draft · preview required').waitFor();
+  const assessmentSave=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/courses'&&['POST','PUT'].includes(response.request().method()));
+  await page.locator('.studio-command-bar').getByRole('button',{name:'Save draft',exact:true}).click();
+  assert.ok((await assessmentSave).ok());
+  const persistedAssessment=await page.evaluate(async code=>(await (await fetch('/api/courses?code='+encodeURIComponent(code),{cache:'no-store'})).json()).courses[0],extraQuestionRequest.courseCode);
+  assert.equal(persistedAssessment.questionLimit,1);
+  assert.equal(persistedAssessment.design.delivery.markingMode,'assisted');
+  assert.equal(persistedAssessment.assessmentConfig.questions.length,originalQuestionCount+2);
+  assert.equal(persistedAssessment.assessmentConfig.questions.find(item=>item.prompt===manualPrompt).correctAnswer,'An independently checked record');
+  assert.equal(persistedAssessment.assessmentConfig.questions.find(item=>item.prompt===newAiPrompt).approved,false);
+  checks.push('Manual and extra AI questions append to an AI bank, support flexible answer options and save beyond the fixed per-attempt limit');
   await showCreate();await aiHome.locator('.studio-ai-saved > summary').click();await generated.getByRole('button',{name:'Review for open course'}).click();dialog=page.getByRole('dialog');
   await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();

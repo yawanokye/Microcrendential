@@ -10,6 +10,8 @@ Each role has a separate operational experience:
 - **Facilitators** may be authorised UCC staff or approved staff from another institution. They use the professional email named in the administrator invitation.
 - **System administrators** govern access, academic approval, identity review, certificate status, support and institutional monitoring. Open **Course review & publishing → Submitted → Review course** to inspect a submission, return it with feedback or record the academic approval and publish the course.
 
+In Course Studio, open **Assessment** to add questions by hand or draft extra questions with AI using selected course outcomes. The bank keeps every saved item. **Assessment settings** controls the questions per attempt, pass mark, attempts, deadline and marking workflow. Only individually previewed and approved items can reach learners. Use **Set up graded lesson activity** for evidence uploads and practical assessment alongside the final assessment.
+
 Role separation is enforced by both the interface and the API. Hiding a navigation item is never treated as authorisation.
 
 ## Contemporary microcredential capabilities

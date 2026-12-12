@@ -46,6 +46,6 @@ export function mergeAiDraft(current: StudioAiSnapshot, proposal: CourseAiPropos
   const remapOutcomes = (ids: unknown) => Array.isArray(ids) ? ids.map(String).map(id => outcomeMap.get(id)).filter((id): id is string => Boolean(id)) : [];
   if (select.materials || select.activities) result.materials.push(...proposal.materials.filter(m => select.materials || proposal.activities.some(a => a.materialId === m.id)).map(m => ({ ...m, id: materialMap.get(m.id!), sectionId: sectionMap.get(m.sectionId!), outcomeIds: remapOutcomes(m.outcomeIds) })));
   if (select.activities) result.activities.push(...proposal.activities.map(a => ({ ...a, id: `${prefix}${a.id}`, materialId: materialMap.get(a.materialId!), sectionId: sectionMap.get(a.sectionId!) })));
-  if (select.questions) { result.assessmentConfig.questions.push(...proposal.assessmentConfig.questions.map(q => ({ ...q, id: `${prefix}${q.id}`, outcomeIds: remapOutcomes(q.outcomeIds), approved: false, previewed: false }))); result.questionLimit = Math.max(current.questionLimit, result.assessmentConfig.questions.length); }
+  if (select.questions) { result.assessmentConfig.questions.push(...proposal.assessmentConfig.questions.map(q => ({ ...q, id: `${prefix}${q.id}`, outcomeIds: remapOutcomes(q.outcomeIds), approved: false, previewed: false }))); }
   return result;
 }

@@ -118,6 +118,14 @@ try {
   const questionPreview = page.locator(".question-preview-dialog");
   await questionPreview.getByRole("button", { name: "Approve for assessment" }).click();
   await questionPreview.waitFor({ state: "hidden" });
+  await page.getByLabel("Question selection", { exact: true }).selectOption("fixed");
+  await page.getByLabel("Questions per attempt", { exact: false }).fill("1");
+  await page.getByRole("button", { name: "Add question", exact: true }).click();
+  await question.getByLabel("Question type", { exact: true }).selectOption("True / false");
+  await question.getByLabel("Question or task").fill("A corroborated record is stronger than an unchecked claim.");
+  await question.getByRole("radio", { name: "True is correct", exact: true }).check();
+  await question.getByRole("button", { name: "Save question as draft", exact: true }).click();
+  await page.getByRole("heading", { name: "2 in bank · 1 approved · 1 per attempt" }).waitFor();
   await page.getByRole("button", { name: "Next: Quality & submit" }).click();
   const completion = page.getByRole("region", { name: "Final assessment and certification" });
   assert.match(await completion.innerText(), /60%.*1 approved question/s);
@@ -135,6 +143,9 @@ try {
 
   const course = (await expectStatus(api("owner", "/api/courses?code=" + courseCode), 200)).courses[0];
   assert.equal(course.canDelete, false);
+  assert.equal(course.questionLimit, 1);
+  assert.equal(course.assessmentConfig.questions.length, 2);
+  assert.equal(course.assessmentConfig.questions[1].approved, false);
   assert.equal(course.design.delivery.assessmentDueAt.slice(0,16), deadline);
   await expectStatus(api("owner", "/api/courses", "DELETE", { id: course.id, expectedVersion: course.versionNumber }), 409);
   assert.equal((await expectStatus(api("learner", "/api/courses?code=" + courseCode), 200)).courses.length, 0);
@@ -197,8 +208,13 @@ try {
   await adminContext.close();
   console.log("Administrator can inspect a submitted course, return it with feedback, then record approval and publish the resubmission.");
   await expectStatus(api("learner", "/api/enrollments", "POST", { courseCode }), 201);
+  const learnerCourse = (await expectStatus(api("learner", "/api/courses?code=" + courseCode), 200)).courses[0];
+  assert.deepEqual(learnerCourse.assessmentConfig.questions.map(item => item.id), [course.assessmentConfig.questions[0].id]);
+  assert.equal("correctAnswer" in learnerCourse.assessmentConfig.questions[0], false);
   for (const material of course.materials) await expectStatus(api("learner", "/api/learning-progress", "POST", { courseCode, materialId: material.id, completed: true }), 200);
   const assessment = await expectStatus(api("learner", "/api/assessments", "POST", { courseCode, answers: { [course.assessmentConfig.questions[0].id]: "Verified records" } }), 202);
+  const marking = (await expectStatus(api("owner", "/api/assessments?courseCode=" + courseCode), 200)).submissions[0];
+  assert.deepEqual(marking.questions.map(item => item.id), [course.assessmentConfig.questions[0].id]);
   const result = await expectStatus(api("owner", "/api/assessments", "PATCH", { id: assessment.submissionId, decision: "marked", finalScore: 100, feedback: "Correct. The learner selected the independently verified records." }), 200);
   assert.equal(result.passed, true);
   assert.ok(db.prepare("SELECT id FROM certificates WHERE course_code=? AND user_email='learner@example.test' AND status='active'").get(courseCode));
