@@ -4,6 +4,7 @@ import { checkAiVerification } from "./course-ai-verification";
 import { approvedCourseOutline, inputForSection, combineSectionProposals } from "./course-ai-sections";
 import { discoverCourseSectionResources } from "./course-resource-discovery";
 import { searchLibrary } from "./open-library";
+import { completeCourseAiQuestions } from "./course-ai-question-completion";
 export function ensureAiTables() {
   getRawDb().exec(`CREATE TABLE IF NOT EXISTS course_ai_jobs (
     id TEXT PRIMARY KEY, owner_email TEXT NOT NULL, input_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
@@ -56,6 +57,17 @@ export async function processCourseAiJob(id: string) {
   if (!claimed.meta.changes) return;
   const row = await db.prepare("SELECT input_json,owner_email FROM course_ai_jobs WHERE id=? AND lease=?").bind(id,lease).first<{ input_json: string; owner_email: string }>(); if (!row) return;
   const input = JSON.parse(row.input_json) as GenerateInput;
+  const completeQuestions = (source: GenerateInput, proposal: CourseAiProposal) => completeCourseAiQuestions(source, proposal, () => {
+    const limit = aiDailyLimit(), institution = aiInstitutionDailyLimit();
+    return db.transaction(native => {
+      if (!native.prepare("SELECT id FROM course_ai_jobs WHERE id=? AND lease=? AND status='running'").get(id, lease)) return false;
+      const ownerUsage = limit === null ? 0 : (native.prepare("SELECT COALESCE(SUM(request_units),0) n FROM course_ai_jobs WHERE owner_email=? AND date(created_at)=date('now')").get(row.owner_email) as {n:number}).n;
+      const institutionUsage = institution === null ? 0 : (native.prepare("SELECT COALESCE(SUM(request_units),0) n FROM course_ai_jobs WHERE date(created_at)=date('now')").get() as {n:number}).n;
+      if (limit !== null && ownerUsage >= limit || institution !== null && institutionUsage >= institution) return false;
+      native.prepare("UPDATE course_ai_jobs SET request_units=request_units+1 WHERE id=? AND lease=?").run(id, lease);
+      return true;
+    });
+  }, generateCourseAiProposal);
   let sectionIndex: number | undefined;
   try {
     if (input.mode === "agent") {
@@ -71,7 +83,7 @@ export async function processCourseAiJob(id: string) {
         if (reuseTeaching) proposal = JSON.parse(section.proposal_json!) as CourseAiProposal;
         else {
           const selected = inputForSection(input,sectionIndex);
-          proposal = await generateCourseAiProposal(selected.input);
+          proposal = await completeQuestions(selected.input, await generateCourseAiProposal(selected.input));
           if (selected.weakMatch) proposal.warnings.push("Source relevance was weak for this section. Verify the content against the manual before applying it.");
           // Save teaching and its usage before the external search, so a retry does not regenerate it.
           const retained = db.transaction(native => { const current = native.prepare("SELECT id FROM course_ai_jobs WHERE id=? AND lease=? AND status='running'").get(id,lease); if (!current) return false;
@@ -99,7 +111,7 @@ export async function processCourseAiJob(id: string) {
       const proposal = combineSectionProposals(input,saved.results.map(s => JSON.parse(s.proposal_json) as CourseAiProposal));
       await db.prepare("UPDATE course_ai_jobs SET status='completed',proposal_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease=? AND status='running'").bind(JSON.stringify(proposal),id,lease).run();
     } else {
-      const started = Date.now(), proposal = await generateCourseAiProposal(input);
+      const started = Date.now(), proposal = await completeQuestions(input, await generateCourseAiProposal(input));
       if (input.verification) proposal.verification = checkAiVerification(proposal,Date.now()-started);
       await db.prepare("UPDATE course_ai_jobs SET status='completed',proposal_json=?,input_tokens=?,output_tokens=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease=? AND status='running'").bind(JSON.stringify(proposal),proposal.usage?.inputTokens || 0,proposal.usage?.outputTokens || 0,id,lease).run();
     }

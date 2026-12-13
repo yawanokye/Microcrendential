@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { CourseMaterialRecord } from "@/lib/course-design";
+import type { CourseMaterialRecord, LearningOutcome } from "@/lib/course-design";
 import { interactiveLabels, interactiveIssues, learnerInteractive, gradeInteractive, type InteractiveActivity, type InteractiveKind, type InteractiveItem } from "@/lib/interactive-activities";
 import { ACTIVITY_PASS_MARK, MIN_LESSON_QUESTIONS } from "@/lib/learner-progression-policy";
 import type { StructuredLearningActivity } from "@/lib/structured-learning-activities";
+import { MAX_LESSON_ITEMS } from "@/lib/lesson-question-ai";
+import { AiLessonQuestionDraft } from "./ai-lesson-question-draft";
 import { InteractivePlayer } from "./interactive-player";
 
 const defaultInstructions = "Complete each item and review the feedback.";
@@ -18,9 +20,12 @@ function itemsForEditing(activity: InteractiveActivity) {
   return structuredClone(ordered?.every(item => item !== undefined) ? ordered : activity.items);
 }
 
-export function LessonAssessmentEditor({ lesson, existing, onApply, onCancel }: {
+export function LessonAssessmentEditor({ lesson, existing, courseCode, outcomes, proposalReview = false, onApply, onCancel }: {
   lesson?: CourseMaterialRecord;
   existing?: StructuredLearningActivity;
+  courseCode?: string;
+  outcomes?: Pick<LearningOutcome, "id" | "statement">[];
+  proposalReview?: boolean;
   onApply: (activity: StructuredLearningActivity) => void;
   onCancel?: () => void;
 }) {
@@ -32,7 +37,7 @@ export function LessonAssessmentEditor({ lesson, existing, onApply, onCancel }: 
   const [preview, setPreview] = useState(false), [response, setResponse] = useState(""), [testFeedback, setTestFeedback] = useState("");
   const [templates, setTemplates] = useState<{ id: string; title: string; interactive: InteractiveActivity }[]>([]);
   const loadLibrary = () => fetch("/api/course-ai/activity-library").then(r => r.json()).then(d => setTemplates(d.items || [])).catch(() => toast.error("The activity library could not load."));
-  useEffect(() => { if (!onCancel) void loadLibrary(); }, [onCancel]);
+  useEffect(() => { if (!onCancel && !proposalReview) void loadLibrary(); }, [onCancel, proposalReview]);
   useEffect(() => {
     setKind(existing?.interactive?.kind ?? "knowledge_check");
     setItems(existing?.interactive ? itemsForEditing(existing.interactive) : initialItems());
@@ -52,22 +57,24 @@ export function LessonAssessmentEditor({ lesson, existing, onApply, onCancel }: 
   const apply = () => {
     if (!lesson?.id || issues.length) return;
     onApply({ ...existing, id: existing?.id ?? crypto.randomUUID(), kind: "inline", title: title.trim(), instructions: instructions.trim(), materialId: lesson.id, sectionId: lesson.sectionId, sectionTitle: lesson.sectionTitle, required: true, passMark: ACTIVITY_PASS_MARK, attemptsAllowed: attempts, maxMark: existing?.maxMark ?? 100, gradingMode: "rule", responseType: "long_text", lti: undefined, lab: undefined, interactive: config });
-    toast.success("Lesson assessment updated", { description: "Select Save draft to keep your changes." });
+    if (!proposalReview) toast.success("Lesson assessment updated", { description: "Select Save draft to keep your changes." });
   };
 
   return <>
     <div className={onCancel ? "ai-proposal-body" : undefined}>
       <div className="ai-review-guide"><b>{lesson ? `Assessment for ${lesson.title}` : "Choose a learning block first"}</b>
-        <p>Add at least {MIN_LESSON_QUESTIONS} distinct items with an answer key. Learners must score {ACTIVITY_PASS_MARK}% to pass.</p>
-        {existing?.interactive && <p>Your saved items are loaded. Edit them or add more, then test and apply the assessment.</p>}
+        <p>Review at least {MIN_LESSON_QUESTIONS} distinct items and their answer key. Learners must score {ACTIVITY_PASS_MARK}% to pass.</p>
+        {existing?.interactive && <p>Your existing items are loaded. Review them or use AI to complete the set.</p>}
         {existing && !existing.interactive && <p>Applying this assessment replaces the activity currently linked to this lesson. You can undo that change before saving.</p>}
       </div>
+      {lesson?.id && <AiLessonQuestionDraft key={`${courseCode || "new"}:${lesson.id}`} courseCode={courseCode} lesson={lesson} outcomes={outcomes} assessment={config}
+        onLoad={draft => { setKind(draft.kind); setItems(itemsForEditing(draft)); }} />}
       <label>Activity title<input value={title} onChange={e => setTitle(e.target.value)} /></label>
       <label>Learner instructions<textarea value={instructions} onChange={e => setInstructions(e.target.value)} /></label>
       <div className="studio-brief-grid"><label>Format<select value={kind} onChange={e => setKind(e.target.value as InteractiveKind)}>{Object.entries(interactiveLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Permitted attempts<input type="number" min="1" max="20" value={attempts || ""} onChange={e => setAttempts(Number(e.target.value))} /></label></div>
       <p aria-live="polite">{items.length} items · minimum {MIN_LESSON_QUESTIONS}</p>
       <ActivityItemEditor kind={kind} items={items} onChange={setItems} />
-      {!onCancel && <details><summary>Your activity library</summary>
+      {!onCancel && !proposalReview && <details><summary>Your activity library</summary>
         <button type="button" disabled={issues.length > 0} onClick={async () => { const r = await fetch("/api/course-ai/activity-library", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, interactive: config }) }); const d = await r.json(); if (!r.ok) return toast.error(d.error); toast.success("Activity saved for reuse"); void loadLibrary(); }}>Save reusable activity</button>
         {templates.map(template => <div className="studio-library-item" key={template.id}><b>{template.title}</b><span>{interactiveLabels[template.interactive.kind]}</span><button type="button" onClick={() => load(template.title, template.interactive)}>Load for editing</button><button type="button" onClick={async () => { await fetch("/api/course-ai/activity-library", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: template.id }) }); void loadLibrary(); }}>Delete template</button></div>)}
       </details>}
@@ -76,7 +83,7 @@ export function LessonAssessmentEditor({ lesson, existing, onApply, onCancel }: 
       {issues.length > 0 ? <p role="status">{issues.join(" ")}</p> : onCancel && <p role="status">Ready to test and apply.</p>}
       <div>{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
         <button type="button" disabled={issues.length > 0} onClick={() => { setResponse(""); setTestFeedback(""); setPreview(true); }}>Test as learner</button>
-        <button type="button" disabled={issues.length > 0 || !lesson?.id} onClick={apply}>Apply assessment to lesson</button>
+        <button type="button" disabled={issues.length > 0 || !lesson?.id} onClick={apply}>{proposalReview ? "Keep changes in AI proposal" : "Apply assessment to lesson"}</button>
       </div>
     </div>
     <Dialog open={preview} onOpenChange={setPreview}><DialogContent><DialogHeader><DialogTitle>Test {title}</DialogTitle><DialogDescription>Try the learner controls and check the answer feedback. This preview creates no learner record.</DialogDescription></DialogHeader><InteractivePlayer activity={learnerInteractive(config)} value={response} onChange={setResponse} /><button type="button" onClick={() => { const result = gradeInteractive(config, JSON.parse(response || "{}"), 100); setTestFeedback(`${result.mark}/100. ${result.feedback} ${result.criteria.map(criterion => criterion.feedback).join(" ")}`); }}>Check preview response</button><p role="status">{testFeedback}</p></DialogContent></Dialog>
@@ -104,7 +111,7 @@ function ActivityItemEditor({kind,items,onChange}:{kind:InteractiveKind;items:In
       <label>{kind==='sequencing'?'Feedback (optional)':'Explanatory feedback'}<textarea aria-label={`Feedback for item ${index+1}`} rows={2} maxLength={2000} value={item.explanation||''} onChange={e=>update(item.id,{explanation:e.target.value})}/></label>
       <div className="studio-inline-actions"><button type="button" aria-label={`Move item ${index+1} up`} disabled={index===0} onClick={()=>move(index,-1)}>Move up</button><button type="button" aria-label={`Move item ${index+1} down`} disabled={index===items.length-1} onClick={()=>move(index,1)}>Move down</button><button type="button" aria-label={`Remove item ${index+1}`} disabled={items.length<=2} onClick={()=>onChange(items.filter(i=>i.id!==item.id))}>Remove {noun.toLowerCase()}</button></div>
     </fieldset>)}
-    <button type="button" disabled={items.length>=16} onClick={()=>onChange([...items,{id:crypto.randomUUID(),prompt:'',answer:'',choices:question?['','']:[],explanation:''}])}>Add {noun.toLowerCase()}</button>
-    <p>{items.length} of 16 items. Test the activity before applying it to the lesson.</p>
+    <button type="button" disabled={items.length>=MAX_LESSON_ITEMS} onClick={()=>onChange([...items,{id:crypto.randomUUID(),prompt:'',answer:'',choices:question?['','']:[],explanation:''}])}>Add {noun.toLowerCase()}</button>
+    <p>{items.length} of {MAX_LESSON_ITEMS} items. Test the activity before applying it to the lesson.</p>
   </div>;
 }

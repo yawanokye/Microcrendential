@@ -1405,6 +1405,8 @@
 .studio-marking-review section { margin:12px 0; }
 .studio-marking-review details { padding:8px 0; border-bottom:1px solid #dbe6e9; }
 .studio-marking-review summary { cursor:pointer; font-weight:700; overflow-wrap:anywhere; }
+.review-assessment-status { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:6px; background:#edf5f3; color:#244a43; font-size:12px; }
+.lesson-question-draft { margin:12px 0; }
 .ai-review-navigation { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .ai-review-navigation button { min-height:40px; padding:8px 11px; border:1px solid #8cb9ab; border-radius:7px; background:#fff; color:#174b40; font-weight:650; cursor:pointer; }
 .ai-proposal-actions>.ai-proposal-guidance { display:grid; justify-content:start; gap:7px; flex:1 1 300px; }

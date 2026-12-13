@@ -28,7 +28,12 @@ globalThis.fetch = async (url, options) => {
   }
   const written = { points: 5, scheme: ${JSON.stringify(rubric)}, correctAnswer: "Compare records and explain the conclusion.", options: [], pairs: [], feedbackCorrect: "Use the verified record.", feedbackIncorrect: "Check the original source." };
   if (schema === "assessment_questions") return Response.json({ output_text: JSON.stringify({ assessmentQuestions: [{ ...written, type: "Essay", prompt: "Explain the decision.", outcomeIndexes: [0] }], warnings: [] }) });
+  if (schema === "lesson_assessment") return Response.json({ output_text: JSON.stringify({ lessonItems: [1, 2].map(n => ({
+    id: "new-" + n, prompt: "How should the learner verify example " + n + "?", choices: ["Check an independent record", "Guess"], answer: "Check an independent record",
+    explanation: "An independent record can support a decision."
+  })), lessonOrder: [] }) });
   const slots = JSON.parse(req.input.split("Blueprint slots: ")[1].split("\\n")[0]);
+  if (slots.length === 10) slots.pop();
   return Response.json({ output_text: JSON.stringify({ warnings: [], wholeCourseQuestions: slots.map(({ number, format }) => ({ ...written, number,
     prompt: "Assess the evidence in requirement " + number + " using the source provided.",
     ...(format === "Multiple choice" ? { options: ["Verified record", "Unverified claim"], correctAnswer: "Verified record" } : {}),
@@ -110,6 +115,16 @@ try {
   const job = (await api("owner", "/api/course-ai/whole-assessment", 202, { ...generation, reviewConfirmed: true })).job;
   const jobInfo = id => api("owner", "/api/course-ai/jobs?id=" + id, 200).then(result => result.jobs[0]);
   const proposal = (await poll(() => jobInfo(job.id), item => item?.status === "completed")).proposal;
+  assert.deepEqual(proposal.wholeAssessment.slotNumbers, Array.from({length:10},(_,index)=>index+1));
+  assert.ok(proposal.draft.assessmentConfig.questions.every(question=>!question.approved && !question.previewed));
+  const lessonRequest = { courseCode:code, lessonId:"reading", lessonTitle:"Review records", context:materials[0].plainText, action:"complete",
+    activity:{ kind:"knowledge_check", items:items.slice(0,3) } };
+  await api("outsider", "/api/course-ai/lesson-questions", 403, lessonRequest);
+  const lessonJob = (await api("owner", "/api/course-ai/lesson-questions", 202, lessonRequest)).job;
+  const lessonProposal = (await poll(() => jobInfo(lessonJob.id), item => item?.status === "completed")).proposal.lessonQuestions;
+  assert.equal(lessonProposal.assessment.items.length,5);
+  assert.deepEqual(lessonProposal.assessment.items.slice(0,3),items.slice(0,3));
+  assert.deepEqual((await api("owner", "/api/courses?code="+code, 200)).courses[0].activities,source.activities);
   const final = proposal.draft.assessmentConfig.questions.map(question => ({ ...question, approved: true, previewed: true }));
   assert.equal(final.length, 10);
   assert.deepEqual(new Set(final.map(q => q.type)), new Set(["Multiple choice", "Fill in", "Matching", "Essay", "Video question"]));

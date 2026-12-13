@@ -19,7 +19,7 @@ export function StudioAssessmentAi({ courseCode, title, outcomes, materials, que
 }) {
   const [format, setFormat] = useState<AiAssessmentFormat>("Mixed");
   const [outcomeId, setOutcomeId] = useState("");
-  const [count, setCount] = useState(3);
+  const [count, setCount] = useState(1);
   const [jobId, setJobId] = useState("");
   const [jobs, setJobs] = useState<RequestJob[]>([]);
   const [exclude, setExclude] = useState<string[]>([]);
