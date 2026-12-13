@@ -389,8 +389,9 @@ try {
   await rubricReview.getByText(/This response needs a marking rubric/).waitFor();
   const essayRubric='Describe constructive feedback: 4 marks. Give a specific example and explain why it helps: 6 marks.';
   await rubricReview.getByLabel('Marking rubric for this question',{exact:true}).fill(essayRubric);
-  await rubricReview.locator('summary').filter({hasText:'What should support a procurement decision?'}).click();
-  await rubricReview.getByLabel('Correct answer',{exact:true}).selectOption('Evidence');
+  const choiceReview=rubricReview.locator('summary').filter({hasText:'What should support a procurement decision?'});
+  await choiceReview.click();
+  await choiceReview.locator('xpath=..').getByRole('combobox').selectOption('Evidence');
   await rubricReview.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   const rubricSave=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/courses'&&response.request().method()==='POST');
   await rubricReview.getByRole('button',{name:'Apply and save draft'}).click();await rubricReview.waitFor({state:'hidden'});
