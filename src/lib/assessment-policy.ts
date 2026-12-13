@@ -1,3 +1,7 @@
+import { FINAL_ASSESSMENT_PASS_MARK, REQUIRED_ACTIVITY_POLICY } from "./learner-progression-policy";
+import { WHOLE_ASSESSMENT_MIN, WHOLE_ASSESSMENT_MAX, type WholeCourseAssessment, type AssessmentSourceRef } from "./whole-course-assessment";
+import { assessmentVideo } from "./assessment-video";
+
 export type AssessmentPair = { left: string; right: string; image?: string };
 export type AssessmentGradingMode = "rule" | "ai_auto" | "ai_luna" | "ai_terra";
 export type AssessmentQuestionRecord = {
@@ -18,17 +22,22 @@ export type AssessmentQuestionRecord = {
   videoMode?: "whole" | "part" | "pause";
   videoStart?: number;
   videoEnd?: number;
+  videoTranscript?: string;
+  assessmentSources?: AssessmentSourceRef[];
   whiteboardEnabled?: boolean;
   previewed?: boolean;
   approved?: boolean;
   gradingMode?: AssessmentGradingMode;
   responseEntryMode?: "type" | "paste" | "either";
+  essayResponseFormat?: "typed" | "upload";
 };
 export type AssessmentConfigRecord = {
   passMark?: number;
+  progressionPolicy?: typeof REQUIRED_ACTIVITY_POLICY;
   attempts?: string | number;
   questions?: AssessmentQuestionRecord[];
   questionFiles?: unknown[];
+  wholeCourse?: WholeCourseAssessment;
   defaultAiModel?: "luna" | "terra" | "auto";
 };
 
@@ -41,12 +50,23 @@ export function approvedAssessmentQuestions<T extends Pick<AssessmentQuestionRec
   return limit === undefined ? approved : approved.slice(0, assessmentQuestionLimit(limit));
 }
 
+export function questionsForAssessment<T extends Pick<AssessmentQuestionRecord, "id" | "approved" | "previewed">>(config: { questions?: T[]; wholeCourse?: WholeCourseAssessment }, limit = MAX_ASSESSMENT_BANK_SIZE): T[] {
+  if (!config.wholeCourse) return approvedAssessmentQuestions(config.questions, limit);
+  if (!Array.isArray(config.wholeCourse.questionIds)) return [];
+  const approved = new Map(approvedAssessmentQuestions(config.questions).map(question => [question.id, question]));
+  return [...new Set(config.wholeCourse.questionIds)].slice(0, WHOLE_ASSESSMENT_MAX).flatMap(id => {
+    const question = approved.get(id);
+    return question ? [question] : [];
+  });
+}
+
 const AI_TYPES = new Set(["short answer", "essay", "scenario response", "oral defence prompt", "evidence upload prompt", "practical assignment"]);
 const normalizedType = (value: string) => value.trim().toLowerCase();
 const same = (a: unknown, b: unknown) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
 export function questionNeedsAi(question: AssessmentQuestionRecord) {
   const mode = question.gradingMode ?? (AI_TYPES.has(normalizedType(question.type)) ? "ai_auto" : "rule");
+  if (normalizedType(question.type) === "essay") return true;
   if (mode === "rule") return false;
   if (AI_TYPES.has(normalizedType(question.type))) return true;
   return normalizedType(question.type) === "video question" && !(question.options?.length && question.correctAnswer);
@@ -62,13 +82,15 @@ export function allowedAttempts(config: AssessmentConfigRecord) {
 }
 
 export function assessmentPassMark(config: AssessmentConfigRecord) {
+  if (config.progressionPolicy === REQUIRED_ACTIVITY_POLICY) return FINAL_ASSESSMENT_PASS_MARK;
   return Math.min(100, Math.max(1, Number(config.passMark) || 60));
 }
 
 export function learnerSafeAssessmentConfig(config: AssessmentConfigRecord, limit = 100) {
-  const approved = approvedAssessmentQuestions(config.questions, limit);
+  const approved = questionsForAssessment(config, limit);
   return {
     passMark: assessmentPassMark(config),
+    progressionPolicy: config.progressionPolicy,
     attempts: String(allowedAttempts(config)),
     questions: approved.map((q) => ({
       id: q.id,
@@ -83,9 +105,11 @@ export function learnerSafeAssessmentConfig(config: AssessmentConfigRecord, limi
       videoMode: q.videoMode,
       videoStart: q.videoStart,
       videoEnd: q.videoEnd,
+      videoTranscript: q.videoTranscript,
       whiteboardEnabled: q.whiteboardEnabled,
       markingMode: questionNeedsAi(q) ? "ai" : "rule",
-      responseEntryMode: q.responseEntryMode ?? "either",
+      responseEntryMode: normalizedType(q.type) === "essay" ? "type" : q.responseEntryMode ?? "either",
+      essayResponseFormat: q.essayResponseFormat,
     })),
   };
 }
@@ -154,9 +178,22 @@ export function gradeRuleQuestions(questions: AssessmentQuestionRecord[], answer
 export const gradeAutomaticQuestions = gradeRuleQuestions;
 
 export function validateAssessmentForPublication(config: AssessmentConfigRecord, limit = 100) {
-  const allQuestions = config.questions ?? [];
-  const questions = approvedAssessmentQuestions(allQuestions, limit);
+  const whole = config.wholeCourse;
+  const idsInFinal = Array.isArray(whole?.questionIds) ? whole.questionIds : [];
+  const allQuestions = (config.questions ?? []).filter(question => !whole || idsInFinal.includes(question.id));
+  const questions = questionsForAssessment(config, limit);
   const issues: string[] = [];
+  if (whole) {
+    if (idsInFinal.length < WHOLE_ASSESSMENT_MIN || idsInFinal.length > WHOLE_ASSESSMENT_MAX || new Set(idsInFinal).size !== idsInFinal.length) issues.push("Set a whole-course assessment of 10 to 30 distinct questions.");
+    if (questions.length !== idsInFinal.length) issues.push(`Preview and approve all ${idsInFinal.length} questions in the whole-course assessment before submission.`);
+    const coveredSections = new Set(questions.flatMap(question => (question.assessmentSources ?? []).map(source => source.sectionId)));
+    const coveredOutcomes = new Set(questions.flatMap(question => question.outcomeIds ?? []));
+    const formats = new Set(questions.map(question => question.type));
+    if ((whole.sectionIds ?? []).some(id => !coveredSections.has(id)) || (whole.outcomeIds ?? []).some(id => !coveredOutcomes.has(id))) issues.push("The final set must cover the reviewed sections and learning outcomes.");
+    if ((whole.formats ?? []).some(format => !formats.has(format))) issues.push("Keep the required mix of question formats in the final set.");
+    if (questions.some(question => question.type === "Essay" && question.essayResponseFormat !== "upload" && question.responseEntryMode !== "type")) issues.push("Set final-assessment essays to typed response only.");
+    if (questions.some(question => question.type === "Video question" && (!assessmentVideo(question.videoUrl) || question.videoMode !== "pause" || !Number.isFinite(question.videoStart) || !Number.isFinite(question.videoEnd) || Number(question.videoEnd) <= Number(question.videoStart) || !question.videoTranscript?.trim()))) issues.push("Each final video question needs a valid reviewed clip and transcript.");
+  }
   if (!questions.length) issues.push("Preview and approve at least one question for the learner assessment.");
   const ids = new Set<string>();
   allQuestions.forEach((q, index) => {
@@ -174,7 +211,7 @@ export function validateAssessmentForPublication(config: AssessmentConfigRecord,
       if (!options.includes(q.correctAnswer ?? "")) issues.push(`${label} must have a correct answer that matches one of its options.`);
     }
     if (questionNeedsAi(q)) {
-      if (!q.scheme?.trim() || q.scheme.trim().length < 20) issues.push(`${label} requires a marking rubric for AI grading.`);
+      if (!q.scheme?.trim() || q.scheme.trim().length < 20) issues.push(`${label} needs a reviewed marking rubric for the written response.`);
     } else if (["matching", "drag and drop", "picture matching"].includes(normalizedType(q.type))) {
       if (!q.pairs?.length || q.pairs.some((p) => !p.left.trim() || !p.right.trim())) issues.push(`${label} needs complete matching pairs.`);
     } else if (!q.correctAnswer?.trim()) issues.push(`${label} needs a correct answer.`);

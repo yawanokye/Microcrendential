@@ -28,11 +28,12 @@ try {
   await page.goto(origin + '/facilitator-studio'); await page.getByRole('navigation', { name: 'Facilitator workspace' }).getByRole('button', { name: /Saved courses/ }).click();
   await page.locator('.clickable-course-card').filter({ hasText: 'E2E-LAB-DRAFT' }).getByRole('button', { name: /Open editor|Review and continue/ }).click();
   await page.getByLabel('Jump to any stage').selectOption('content'); const author = page.locator('.lab-author'); await author.getByText('Plan, build and test a learning lab', { exact: true }).click();
-  assert.equal(await author.getByLabel('Require a passing result for lesson completion').isChecked(), false);
+  assert.equal(await author.getByLabel('Lab pass mark %').inputValue(), '70');
+  assert.equal(await author.getByLabel('Require a passing result for lesson completion').count(), 0);
   assert.equal(await author.getByRole('button', { name: 'Apply working lab to lesson', exact: true }).isEnabled(), false);
   await author.getByRole('button', { name: 'Test working lab as learner', exact: true }).click(); const dialog = page.getByRole('dialog'); const preview = dialog.locator('.learning-lab');
   await preview.getByRole('button', { name: 'Run code', exact: true }).click(); await preview.getByLabel('Lab output', { exact: true }).filter({ hasText: '250' }).waitFor();
-  passed('Facilitator tests an actual JavaScript programme before applying an optional lab');
+  passed('Facilitator tests an actual JavaScript programme before applying a required lab');
   await preview.getByLabel('JavaScript programme', { exact: true }).fill('while (true) {}'); await preview.getByRole('button', { name: 'Run code', exact: true }).click(); await preview.getByRole('alert').filter({ hasText: '1.8 seconds' }).waitFor();
   await preview.getByLabel('JavaScript programme', { exact: true }).fill('return { document: typeof document, window: typeof window, origin: self.origin };'); await preview.getByRole('button', { name: 'Run code', exact: true }).click(); await preview.getByLabel('Lab output', { exact: true }).filter({ hasText: '"origin": "null"' }).waitFor(); assert.match(await preview.getByLabel('Lab output', { exact: true }).innerText(), /"document": "undefined"/);
   passed('Browser code has an opaque origin, no document access, and an enforced execution timeout');
@@ -40,8 +41,8 @@ try {
   await author.getByLabel('I checked the task, required resources, evidence, rubric and outcome links').check(); assert.equal(await author.getByRole('button', { name: 'Apply working lab to lesson', exact: true }).isEnabled(), true);
   await author.getByRole('button', { name: 'Apply working lab to lesson', exact: true }).click(); await page.getByRole('button', { name: 'Undo last studio change', exact: true }).click();
   await author.getByRole('button', { name: 'Apply working lab to lesson', exact: true }).click(); const save = page.waitForResponse(r => r.url() === origin + '/api/courses' && r.request().method() === 'PUT'); await page.locator('.studio-command-bar').getByRole('button', { name: 'Save draft', exact: true }).click(); assert.ok((await save).ok());
-  let data = await api('owner', '/api/courses?code=E2E-LAB-DRAFT'); assert.equal(data.data.courses[0].activities[0].lab.reviewed, true); assert.equal(data.data.courses[0].activities[0].required, false); assert.equal(data.data.courses[0].activities[0].gradingMode, 'facilitator');
-  passed('Applied labs save with reviewed settings and optional completion, and their changes support Undo');
+  let data = await api('owner', '/api/courses?code=E2E-LAB-DRAFT'); assert.equal(data.data.courses[0].activities[0].lab.reviewed, true); assert.equal(data.data.courses[0].activities[0].required, true); assert.equal(data.data.courses[0].activities[0].gradingMode, 'facilitator');
+  passed('Applied labs save with reviewed settings and required completion, and their changes support Undo');
   await author.getByLabel('Lab title', { exact: true }).fill('Revised lab title needs a new test'); assert.equal(await author.getByRole('button', { name: 'Apply working lab to lesson', exact: true }).isEnabled(), false);
   await page.getByLabel('Jump to any stage').selectOption('review'); await page.getByRole('heading', { name: 'Development review and outcome evidence', exact: true }).waitFor(); assert.ok(await page.getByText('No approved, previewed question or required lesson activity', { exact: false }).count() >= 1);
   passed('Editing tested settings requires another preview and outcome review highlights missing assessed evidence');

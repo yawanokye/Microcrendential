@@ -1,15 +1,17 @@
+import { priorSectionIssue } from "@/lib/course-activity-progress";
+import type { StructuredLearningActivity } from "@/lib/structured-learning-activities";
 import { getRawDb } from "@/db/raw";
 import { requireActiveProfile } from "@/lib/accounts";
 import { issueCertificateIfComplete } from "@/lib/course-completion";
 import { after } from "next/server";
-import { queueEvidence, processEvidenceJobs } from "@/lib/evidence-workflow";
+import { queueEvidence, processEvidenceJobs, startEvidenceGrading } from "@/lib/evidence-workflow";
 import { learningAccess, recordEngagement } from "@/lib/course-access";
 import { getVirtualPractical, virtualPracticals } from "@/lib/virtual-labs";
 import { putStoredFile } from "@/lib/render-storage";
 import { rejectCrossSiteMutation } from "@/lib/request-security";
 
 type VirtualCourseActivity = {
-  id?: string; title?: string; instructions?: string; rubric?: string; maxMark?: number; passMark?: number; attemptsAllowed?: number; gradingMode?: string; practicalId?: string; dueAt?: string;
+  id?: string; title?: string; instructions?: string; rubric?: string; maxMark?: number; passMark?: number; attemptsAllowed?: number; gradingMode?: string; gradingTiming?: "instant" | "delayed"; practicalId?: string; dueAt?: string;
 };
 
 type SubmissionRow = {
@@ -77,6 +79,8 @@ export async function POST(request: Request) {
   if(!contextCode&&enrolledCourses.results.length>1)return Response.json({error:"Open the practical from the course you are taking."},{status:409});
   const access=await learningAccess(account.profile,courseCode);if(access.error)return access.error;
   const attemptsAllowed=Math.min(10,Math.max(1,Number(activity.attemptsAllowed)||3));
+  const sequenceIssue = access.course ? await priorSectionIssue(account.profile.email, access.course, { activity: activity as StructuredLearningActivity }) : "";
+  if (sequenceIssue) return Response.json({ error: sequenceIssue }, { status: 409 });
   if(activity.dueAt&&Date.parse(activity.dueAt)<Date.now())return Response.json({error:"The practical deadline has passed. Contact the teaching team."},{status:409});
   const evidence = form.get("evidence");
   let evidenceKey: string | null = null; let evidenceFileName: string | null = null;
@@ -97,9 +101,13 @@ export async function POST(request: Request) {
   });
   if("error" in result)return Response.json({error:result.error},{status:409});
   const aiMode=["ai_auto","ai_luna","ai_terra"].includes(String(activity.gradingMode||""));
-  if(aiMode){await queueEvidence("virtual",result.id,courseCode,account.profile.email,{id:String(activity.id||`virtual-${practical.id}`),title:String(activity.title||practical.title),instructions:String(activity.instructions||practical.focus),rubric:String(activity.rubric||"Assess accuracy and interpretation"),maxMark:Math.max(1,Number(activity.maxMark)||100),gradingMode:activity.gradingMode as "ai_auto"|"ai_luna"|"ai_terra",evidence:{observations,answers,report,evidenceFileName}},Math.min(100,Math.max(1,Number(activity.passMark)||60)));after(()=>processEvidenceJobs().then(()=>{}));}
+  if(aiMode){await queueEvidence("virtual",result.id,courseCode,account.profile.email,{id:String(activity.id||`virtual-${practical.id}`),title:String(activity.title||practical.title),instructions:String(activity.instructions||practical.focus),rubric:String(activity.rubric||"Assess accuracy and interpretation"),maxMark:Math.max(1,Number(activity.maxMark)||100),gradingMode:activity.gradingMode as "ai_auto"|"ai_luna"|"ai_terra",evidence:{observations,answers,report,evidenceFileName}},Math.min(100,Math.max(1,Number(activity.passMark)||60)));
+    await startEvidenceGrading("virtual", result.id, activity.gradingTiming);
+    after(()=>processEvidenceJobs().then(()=>{}));
+  }
   await recordEngagement(account.profile.email,courseCode,"evidence");
-  return Response.json({ submission: { id: result.id, practicalId: practical.id, attemptNumber:result.attemptNumber, status: "submitted" } }, { status: 201 });
+  const latest = activity.gradingTiming === "instant" ? await db.prepare("SELECT status,mark,passed,feedback FROM virtual_lab_submissions WHERE id=?").bind(result.id).first() : null;
+  return Response.json({ submission: { id: result.id, practicalId: practical.id, attemptNumber:result.attemptNumber, status: "submitted", ...latest } }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {

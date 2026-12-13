@@ -41,7 +41,7 @@ try {
   assert.ok(ready);
   const native = (await api('/api/courses?code=E2E-NATIVE')).courses[0];
   const sectionId = fixture.design.sections[0].id;
-  const draft = { ...fixture, code: 'E2E-NO-PRACTICAL', title: 'Optional practical skip acceptance', activities: native.activities.map(a => ({ ...a, sectionId })), materials: [...fixture.materials, ...native.materials.map(m => ({ ...m, sectionId, outcomeIds: [fixture.design.outcomes[0].id] }))], submissionMode: 'draft' };
+  const draft = { ...fixture, code: 'E2E-NO-PRACTICAL', title: 'Optional practical skip acceptance', activities: native.activities.map(a => ({ ...a, sectionId, interactive: { ...a.interactive, items: Array.from({length:5}, (_,i) => { const item = a.interactive.items[i%a.interactive.items.length]; return {...item,id:`x-${i}`,prompt:`${i+1}. ${item.prompt}`,answer:a.interactive.kind==="matching"?`${item.answer} ${i+1}`:item.answer}; }),...(a.interactive.kind==="sequencing"?{order:Array.from({length:5},(_,i)=>`x-${i}`)}:{}) } })), materials: [...fixture.materials, ...native.materials.map(m => ({ ...m, sectionId, outcomeIds: [fixture.design.outcomes[0].id] }))], submissionMode: 'draft' };
   const created = await api('/api/courses', draft);
   assert.ok(created.quality.ready, JSON.stringify(created.quality.checks.filter(check => !check.passed)));
   browser = await playwright.chromium.launch({ headless: true, executablePath: process.env.TEST_CHROMIUM_EXECUTABLE || playwright.chromium.executablePath(), args: process.env.TEST_CHROMIUM_EXECUTABLE ? ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--disable-gpu'] : [] });
@@ -100,12 +100,12 @@ try {
   draft.code = 'E2E-KEEP-PRACTICAL';
   await openDraft();
   await none().click();
-  assert.equal(await builder.getByRole('heading', { name: '1 optional practical tool', exact: true }).count(), 1);
+  assert.equal(await builder.getByRole('heading', { name: '1 practical activity', exact: true }).count(), 1);
   assert.equal(await builder.getByRole('button', { name: 'Skip practical activities', exact: true }).count(), 0);
   const keepResponse = page.waitForResponse(r => r.url() === origin + '/api/courses' && r.request().method() === 'PUT');
   await page.getByRole('button', { name: 'Save draft', exact: true }).click(); assert.ok((await keepResponse).ok());
   saved = (await api('/api/courses?code=' + draft.code)).courses[0];
-  assert.equal(saved.activities.filter(a => a.kind === 'virtual_lab').length, 1);
+  assert.equal(saved.activities.filter(a => a.kind === 'virtual_lab' && a.required && a.passMark === 70).length, 1);
   assert.ok(native.activities.every(original => saved.activities.some(a => a.id === original.id && a.required)));
   passed('No additional practical activity preserves saved practicals and required lesson activities');
   assert.deepEqual(errors, []); passed('The complete skip and retain workflows render without browser errors');

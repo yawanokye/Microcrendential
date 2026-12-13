@@ -1,10 +1,11 @@
+import type { WholeCourseAssessment } from "./whole-course-assessment";
 import type { CourseAiProposal } from "./course-ai";
 import { courseDesignForPurpose, type CourseDesign, type CourseMaterialRecord } from "./course-design";
 import type { StructuredLearningActivity } from "./structured-learning-activities";
 export type StudioAiSnapshot = {
   title: string; code: string; discipline: string; description: string; design: CourseDesign;
   materials: CourseMaterialRecord[]; activities: StructuredLearningActivity[];
-  assessmentModes: string[]; assessmentConfig: { passMark: number; attempts: string; questions: Array<Record<string, unknown>>; questionFiles: unknown[] };
+  assessmentModes: string[]; assessmentConfig: { passMark: number; attempts: string; questions: Array<Record<string, unknown>>; questionFiles: unknown[]; wholeCourse?: WholeCourseAssessment };
   gateRequired: boolean; questionLimit: number; certificateEnabled: boolean;
 };
 export type AiChangeSelection = { overview: boolean; materials: boolean; questions: boolean; activities: boolean };

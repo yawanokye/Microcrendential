@@ -1,3 +1,4 @@
+import { ACTIVITY_PASS_MARK } from "./learner-progression-policy";
 import { normalizeLearningLab, type LearningLab } from "./learning-labs";
 import { normalizeExternalActivity, type ExternalActivity } from "./lti-types";
 import { normalizeInteractive, type InteractiveActivity } from "./interactive-activities";
@@ -32,6 +33,7 @@ export type StructuredLearningActivity = {
   feedbackIncorrect?: string;
   learnerAdvice?: string;
   gradingMode?: "facilitator" | "rule" | "ai_auto" | "ai_luna" | "ai_terra" | "lti";
+  gradingTiming?: "instant" | "delayed";
   promptImageUrl?: string;
   promptImageAlt?: string;
   promptImagePlacement?: "above" | "below" | "left" | "right";
@@ -72,7 +74,8 @@ export function ensureStructuredLearningActivities(materials: CourseMaterialReco
           kind,
           title: clip(a.title, 240) || "Learning activity",
           instructions: clip(a.instructions, 12000) || "Complete the learning activity and submit your response.",
-          required: lab ? a.required === true : kind === "inline" ? a.required !== false : false,
+          required: lab || kind !== "inline" ? a.required === true : a.required !== false,
+          gradingTiming: a.gradingTiming === "instant" ? "instant" : undefined,
           passMark: Math.min(100, Math.max(1, Number(a.passMark) || 60)),
           attemptsAllowed: Math.min(20, Math.max(1, Number(a.attemptsAllowed) || 3)),
           maxMark: Math.max(1, Number(a.maxMark) || 100),
@@ -88,7 +91,7 @@ export function ensureStructuredLearningActivities(materials: CourseMaterialReco
     const materialId = String(material.id ?? `material-${index + 1}`);
     if (linkedMaterialIds.has(materialId)) continue;
     const explicitActivityMaterial = String(material.kind ?? "").toLowerCase() === "activity";
-    const embedded = embeddedActivityText(material);
+    const embedded = material.suppressEmbeddedActivity ? "" : embeddedActivityText(material);
     if (!explicitActivityMaterial && !embedded) continue;
     const evidenceText = embedded || clip(material.plainText, 12000) || clip(material.title, 240);
     activities.push({
@@ -113,4 +116,20 @@ export function ensureStructuredLearningActivities(materials: CourseMaterialReco
     });
   }
   return activities;
+}
+
+export function applyRequiredActivityPolicy(materials: CourseMaterialRecord[], activities: unknown) {
+  return ensureStructuredLearningActivities(materials, activities).map(activity => ({
+    ...activity, required: true, passMark: ACTIVITY_PASS_MARK,
+    lab: activity.lab ? { ...activity.lab, aiCodingHelp: false } : undefined,
+  }));
+}
+
+export function activityGradingLabel(activity: Pick<StructuredLearningActivity, "gradingMode" | "gradingTiming">) {
+  switch (activity.gradingMode) {
+    case "facilitator": return "Facilitator marking";
+    case "lti": return "Marked in the connected tool";
+    case "rule": return "Instant marking";
+    default: return activity.gradingTiming === "instant" ? "Instant automated marking" : "Delayed automated marking";
+  }
 }

@@ -1,10 +1,11 @@
+import { priorSectionIssue } from "@/lib/course-activity-progress";
 import { labSubmissionIssues } from "@/lib/learning-labs";
 import { gradeInteractive } from "@/lib/interactive-activities";
 import { Buffer } from "node:buffer";
 import { getRawDb } from "@/db/raw";
 import { requireActiveProfile } from "@/lib/accounts";
 import { after } from "next/server";
-import { queueEvidence, processEvidenceJobs } from "@/lib/evidence-workflow";
+import { queueEvidence, processEvidenceJobs, startEvidenceGrading } from "@/lib/evidence-workflow";
 import { learningAccess, recordEngagement } from "@/lib/course-access";
 import { issueCertificateIfComplete } from "@/lib/course-completion";
 import { extractReadableContent } from "@/lib/document-content";
@@ -50,6 +51,8 @@ export async function POST(request: Request) {
   if (!course) return Response.json({ error: "This learning activity is unavailable or you are not enrolled." }, { status: 403 });
   const activity = parseActivities(course.materials_json, course.activities_json).find((item) => String(item.id ?? "") === activityId);
   if (!activity || !activity.materialId) return Response.json({ error: "The structured learning activity was not found." }, { status: 404 });
+  const sequenceIssue = await priorSectionIssue(account.profile.email, course, { activity });
+  if (sequenceIssue) return Response.json({ error: sequenceIssue }, { status: 409 });
   if (activity.lti) return Response.json({error:"Complete this activity in the registered learning tool. Results must arrive through its authenticated grade service."},{status:409});
   if (activity.lab) {
     let work: unknown; try { work = JSON.parse(responseText); } catch { return Response.json({ error: "Submit a complete working lab record." }, { status: 400 }); }
@@ -58,6 +61,7 @@ export async function POST(request: Request) {
   }
   if (activity.dueAt && Date.parse(activity.dueAt) < Date.now()) return Response.json({ error: "The deadline for this learning activity has passed. Contact the teaching team." }, { status: 409 });
   const responseType = activity.responseType ?? "long_text";
+  const gradingMode = activity.gradingMode ?? "ai_auto";
   if (["short_text","long_text"].includes(responseType) && !responseText) return Response.json({ error: "Enter your response before submitting the activity." }, { status: 400 });
   if (responseType === "link") {
     try { const url = new URL(responseText); if (url.protocol !== "https:") throw new Error(); }
@@ -65,20 +69,20 @@ export async function POST(request: Request) {
   }
   if (["file","image"].includes(responseType) && !hasFile) return Response.json({ error: responseType === "image" ? "Upload the required image, drawing or chart." : "Upload the required evidence file." }, { status: 400 });
   if (hasFile && evidence.size > 15 * 1024 * 1024) return Response.json({ error: "Learning-activity evidence must be 15 MB or smaller." }, { status: 413 });
-  if (hasFile && evidence.type.startsWith("image/") && evidence.size > 8 * 1024 * 1024) return Response.json({ error: "Images used for automated visual grading must be 8 MB or smaller." }, { status: 413 });
+  if (hasFile && gradingMode !== "facilitator" && evidence.type.startsWith("image/") && evidence.size > 8 * 1024 * 1024) return Response.json({ error: "Images used for automated visual grading must be 8 MB or smaller." }, { status: 413 });
   if (responseType === "image" && hasFile && !evidence.type.startsWith("image/")) return Response.json({ error: "This activity requires an image, drawing or chart file." }, { status: 400 });
 
   const attemptsAllowed = Math.min(20, Math.max(1, Number(activity.attemptsAllowed) || 1));
 
   const maxMark = Math.max(1, Math.floor(Number(activity.maxMark) || 100)); const passMark = Math.min(100, Math.max(1, Math.floor(Number(activity.passMark) || 60)));
-  const gradingMode = activity.gradingMode ?? "ai_auto";
   if (gradingMode !== "rule" && !activity.rubric?.trim()) return Response.json({ error: "The approved rubric is missing." }, { status: 409 });
   let mark = 0, passed = false, feedback = "", imageDataUrl: string | undefined, extractedEvidence = ""; let criteria:unknown[]=[];const model:string|null=null;
   let evidenceKey: string | null = null, evidenceFileName: string | null = null, evidenceMimeType: string | null = null;
 
   if (hasFile) {
     const buffer = Buffer.from(await evidence.arrayBuffer()); evidenceFileName = evidence.name.slice(0, 240); evidenceMimeType = (evidence.type || "application/octet-stream").slice(0, 120);
-    if (evidence.type.startsWith("image/")) imageDataUrl = `data:${evidence.type};base64,${buffer.toString("base64")}`;
+    if (gradingMode === "facilitator" || gradingMode === "rule") { /* Store the original without sending it for automated marking. */ }
+    else if (evidence.type.startsWith("image/")) imageDataUrl = `data:${evidence.type};base64,${buffer.toString("base64")}`;
     else {
       try { extractedEvidence = extractReadableContent(buffer, evidence.name, evidence.type).text.slice(0, 80_000); } catch { extractedEvidence = ""; }
       if (!extractedEvidence && !["rule", "facilitator"].includes(gradingMode)) return Response.json({ error: "The uploaded evidence could not be converted into readable text for automated grading. Upload a readable PDF, DOCX, text file or image." }, { status: 400 });
@@ -99,9 +103,19 @@ export async function POST(request: Request) {
   }
   if (gradingMode !== "rule") {
     const result = saveAttempt(false); if ("error" in result) return Response.json({ error: result.error }, { status: 409 });
-    if(gradingMode!=="facilitator") {await queueEvidence("inline",result.id,courseCode,account.profile.email,{id:activityId,title:activity.title||"Learning activity",instructions:activity.instructions||"Complete the activity",rubric:activity.rubric!,maxMark,gradingMode:gradingMode as "ai_auto"|"ai_luna"|"ai_terra",evidence:[responseText,extractedEvidence].filter(Boolean).join("\n\n"),imageDataUrl},passMark);after(()=>processEvidenceJobs().then(()=>{}));}
-    await recordEngagement(account.profile.email,courseCode,"evidence");
-    return Response.json({submission:{id:result.id,activityId,materialId:activity.materialId,attemptNumber:result.attemptNumber,status:"submitted",passed:false,feedback:"Your evidence is saved. Feedback will appear after grading."}},{status:202});
+    const submission = {id:result.id,activityId,materialId:activity.materialId,attemptNumber:result.attemptNumber};
+    if (gradingMode !== "facilitator") {
+      await queueEvidence("inline",result.id,courseCode,account.profile.email,{id:activityId,title:activity.title||"Learning activity",instructions:activity.instructions||"Complete the activity",rubric:activity.rubric!,maxMark,gradingMode:gradingMode as "ai_auto"|"ai_luna"|"ai_terra",evidence:[responseText,extractedEvidence].filter(Boolean).join("\n\n"),imageDataUrl},passMark);
+      if (activity.gradingTiming === "instant") {
+        await startEvidenceGrading("inline", result.id, activity.gradingTiming);
+        const grade = await db.prepare("SELECT status,mark,passed,feedback,criteria_json,model FROM material_activity_submissions WHERE id=?").bind(result.id)
+          .first<{status:string;mark:number;passed:number;feedback:string;criteria_json:string;model:string}>();
+        if (grade?.status === "assessed") return Response.json({submission:{...submission,status:grade.status,mark:grade.mark,maxMark,passMark,passed:Boolean(grade.passed),feedback:grade.feedback,criteria:JSON.parse(grade.criteria_json),model:grade.model}},{status:201});
+      }
+      after(()=>processEvidenceJobs().then(()=>{}));
+    } else await recordEngagement(account.profile.email,courseCode,"evidence");
+    const pending = gradingMode === "facilitator" ? "Your evidence is saved for facilitator marking." : activity.gradingTiming === "instant" ? "Your evidence is saved. The automatic result is taking longer and will appear here when ready." : "Your evidence is saved for delayed automated marking.";
+    return Response.json({submission:{...submission,status:"submitted",passed:false,feedback:pending}},{status:202});
   }
   if (activity.interactive) {
     try { const graded = gradeInteractive(activity.interactive, JSON.parse(responseText), maxMark); mark = graded.mark; feedback = graded.feedback; criteria = graded.criteria; passed = mark / maxMark * 100 >= passMark; }

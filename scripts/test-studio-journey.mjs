@@ -128,7 +128,7 @@ try {
   await page.getByRole("heading", { name: "2 in bank · 1 approved · 1 per attempt" }).waitFor();
   await page.getByRole("button", { name: "Next: Quality & submit" }).click();
   const completion = page.getByRole("region", { name: "Final assessment and certification" });
-  assert.match(await completion.innerText(), /60%.*1 approved question/s);
+  assert.match(await completion.innerText(), /80%.*1 approved question/s);
   await page.getByRole("button", { name: "Next: Preview as student" }).click();
   const learnerPreview = page.getByRole("dialog");
   await learnerPreview.getByRole("heading", { name: courseTitle, exact: true }).first().waitFor();

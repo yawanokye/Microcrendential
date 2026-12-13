@@ -120,7 +120,7 @@ function findZipEntry(archive: Buffer, wantedName: string) {
       const start = localOffset + 30 + localNameLength + localExtraLength;
       const compressed = archive.subarray(start, start + compressedSize);
       if (method === 0) return compressed;
-      if (method === 8) return inflateRawSync(compressed);
+      if (method === 8) return inflateRawSync(compressed, { maxOutputLength: 20 * 1024 * 1024 });
       throw new Error("This DOCX compression method is not supported.");
     }
     cursor += 46 + fileNameLength + extraLength + commentLength;
@@ -227,7 +227,7 @@ function pdfToText(buffer: Buffer) {
     if (data.at(-1) === 10) data = data.subarray(0, -1);
     if (data.at(-1) === 13) data = data.subarray(0, -1);
     try {
-      if (/\/FlateDecode/.test(match[1])) data = inflateSync(data);
+      if (/\/FlateDecode/.test(match[1])) data = inflateSync(data, { maxOutputLength: 20 * 1024 * 1024 });
       sources.push(data.toString("latin1"));
     } catch { /* Some streams contain images or unsupported filters. */ }
   }

@@ -1,3 +1,4 @@
+import { FINAL_ASSESSMENT_PASS_MARK, REQUIRED_ACTIVITY_POLICY } from "@/lib/learner-progression-policy";
 import { courseDiscoverySql, audienceAllowed, audienceCompatibilityNative } from "@/lib/catalogue-access";
 import { currentBillingNative, learnerBillingNative, learnerFinance } from "@/lib/learning-billing";
 import { notifyTeachers } from "@/lib/delivery-notifications";
@@ -7,13 +8,14 @@ import { getRawDb } from "@/db/raw";
 import { requireActiveProfile } from "@/lib/accounts";
 import { evaluateCourseQuality, normalizeCourseDesign, type CourseMaterialRecord } from "@/lib/course-design";
 import { plainTextFromHtml, sanitizeReadableHtml } from "@/lib/document-content";
-import { approvedAssessmentQuestions, assessmentQuestionLimit, learnerSafeAssessmentConfig, type AssessmentConfigRecord } from "@/lib/assessment-policy";
+import { assessmentQuestionLimit, learnerSafeAssessmentConfig, questionsForAssessment, type AssessmentConfigRecord } from "@/lib/assessment-policy";
 import { rejectCrossSiteMutation } from "@/lib/request-security";
 import { recordAudit } from "@/lib/audit";
+import { wholeCourseSourceIssue } from "@/lib/whole-course-assessment-source";
 import { canDeleteCourseDraft, deleteStudioDraftRequest } from "@/lib/studio-draft-deletion";
 import { getLtiTool, validateToolTarget } from "@/lib/lti-platform";
 import { learnerInteractive } from "@/lib/interactive-activities";
-import { ensureStructuredLearningActivities } from "@/lib/structured-learning-activities";
+import { applyRequiredActivityPolicy, ensureStructuredLearningActivities } from "@/lib/structured-learning-activities";
 
 type CourseRow = {
   id: number; code: string; title: string; discipline: string; description: string; materials_json: string; activities_json: string; assessment_modes_json: string;
@@ -59,7 +61,7 @@ function normalizeMaterials(value: unknown): CourseMaterialRecord[] {
       transcriptSource: String(item.transcriptSource || "").slice(0, 240) || undefined, transcriptPublished: Boolean(item.transcriptPublished),
       displayMode: item.displayMode === "new_tab" ? "new_tab" : "in_frame",
       linkedVideoUrl: normalizeUrl(item.linkedVideoUrl), linkedVideoDisplay: item.linkedVideoDisplay === "new_tab" ? "new_tab" : "in_frame",
-      required: item.required !== false, developmentPending: Boolean(item.developmentPending), alignmentReason: String(item.alignmentReason || "").slice(0, 1200) || undefined, alignmentConfirmed: item.alignmentConfirmed === false ? false : item.alignmentConfirmed === true ? true : undefined, sourceExcerpt: String(item.sourceExcerpt || "").slice(0, 2000) || undefined, sourceReferences: Array.isArray(item.sourceReferences) ? item.sourceReferences.slice(0, 5).map(r => ({ label: String(r.label || "").slice(0, 240), page: Number.isInteger(r.page) && Number(r.page)>0 ? r.page : undefined, timestampSeconds: Number.isFinite(r.timestampSeconds) && Number(r.timestampSeconds)>=0 ? r.timestampSeconds : undefined })) : undefined,
+      suppressEmbeddedActivity: item.suppressEmbeddedActivity === true, required: item.required !== false, developmentPending: Boolean(item.developmentPending), alignmentReason: String(item.alignmentReason || "").slice(0, 1200) || undefined, alignmentConfirmed: item.alignmentConfirmed === false ? false : item.alignmentConfirmed === true ? true : undefined, sourceExcerpt: String(item.sourceExcerpt || "").slice(0, 2000) || undefined, sourceReferences: Array.isArray(item.sourceReferences) ? item.sourceReferences.slice(0, 5).map(r => ({ label: String(r.label || "").slice(0, 240), page: Number.isInteger(r.page) && Number(r.page)>0 ? r.page : undefined, timestampSeconds: Number.isFinite(r.timestampSeconds) && Number(r.timestampSeconds)>=0 ? r.timestampSeconds : undefined })) : undefined,
     };
   });
 }
@@ -113,6 +115,7 @@ function learnerVisibleCourse(course: PresentedCourse) {
     responseType: activity.responseType,
     responseEntryMode: activity.responseEntryMode,
     gradingMode: activity.gradingMode,
+    gradingTiming: activity.gradingTiming,
     promptImageUrl: activity.promptImageUrl,
     promptImageAlt: activity.promptImageAlt,
     promptImagePlacement: activity.promptImagePlacement,
@@ -151,7 +154,7 @@ function catalogueOnly(course: LearnerPresentedCourse) {
     assessmentConfig: {
       passMark: Number((course.assessmentConfig as { passMark?: number }).passMark) || 70,
       attempts: String((course.assessmentConfig as { attempts?: string }).attempts || "1"),
-      questionCount: approvedAssessmentQuestions((course.assessmentConfig as AssessmentConfigRecord).questions, course.questionLimit).length,
+      questionCount: questionsForAssessment(course.assessmentConfig as AssessmentConfigRecord, course.questionLimit).length,
     },
   };
 }
@@ -208,9 +211,9 @@ function normalizedPayload(payload: Record<string, unknown>) {
   const submittedAssessmentConfig = payload.assessmentConfig && typeof payload.assessmentConfig === "object" ? payload.assessmentConfig as Record<string, unknown> : {};
   // A broader credential is a consolidation record. Component learning content, activities and assessment remain owned by the approved component credentials.
   const materials = design.credentialStructure === "broader" ? [] : submittedMaterials;
-  const activities = design.credentialStructure === "broader" ? [] : submittedActivities;
+  const activities = design.credentialStructure === "broader" ? [] : applyRequiredActivityPolicy(materials, submittedActivities);
   const assessmentModes = design.credentialStructure === "broader" ? [] : submittedAssessmentModes;
-  const assessmentConfig = design.credentialStructure === "broader" ? { ...submittedAssessmentConfig, questions: [], questionFiles: [] } : submittedAssessmentConfig;
+  const assessmentConfig = { ...submittedAssessmentConfig, passMark: FINAL_ASSESSMENT_PASS_MARK, progressionPolicy: REQUIRED_ACTIVITY_POLICY, ...(design.credentialStructure === "broader" ? { questions: [], questionFiles: [], wholeCourse: undefined } : {}) };
   const questions = Array.isArray(assessmentConfig.questions) ? assessmentConfig.questions : [];
   const questionLimit = assessmentQuestionLimit(payload.questionLimit, 10);
   const quality = evaluateCourseQuality({ title, description, design, materials, questionCount: questions.slice(0, questionLimit).length, assessmentConfig: assessmentConfig as AssessmentConfigRecord, activities: activities as Parameters<typeof evaluateCourseQuality>[0]["activities"] });
@@ -227,6 +230,8 @@ async function validateExternalActivities(materials: CourseMaterialRecord[], act
 
 function validateForReview(course: ReturnType<typeof normalizedPayload>) {
   if (!course.title || !course.code || !course.discipline) return "Course title, code and discipline are required.";
+  const sourceIssue = wholeCourseSourceIssue(course.design, course.materials, course.assessmentConfig as AssessmentConfigRecord);
+  if (sourceIssue) return sourceIssue;
   if (!course.quality.ready) {
     const missing = course.quality.checks.filter((check) => !check.passed).map((check) => check.label).join(", ");
     return `Complete the publish-readiness checks before review: ${missing}.`;
@@ -351,6 +356,8 @@ export async function PATCH(request: Request) {
     const design = normalizeCourseDesign(parseJson(course.design_json, {})); const materials = normalizeMaterials(parseJson(course.materials_json, []));
     const audienceError=await validateBroaderComponentsForReview(design,course.code);if(audienceError)return Response.json({error:audienceError},{status:409});
     const assessment = parseJson<AssessmentConfigRecord>(course.assessment_config_json, {});
+    const sourceIssue = wholeCourseSourceIssue(design, materials, assessment);
+    if (sourceIssue) return Response.json({ error: sourceIssue }, { status: 409 });
     const activities=parseJson<Parameters<typeof evaluateCourseQuality>[0]["activities"]>(course.activities_json,[]);
     const externalError = await validateExternalActivities(materials,activities || []); if(externalError)return externalError;
     const quality = evaluateCourseQuality({ title: course.title, description: course.description, design, materials, questionCount: Math.min(course.question_limit || 10, assessment.questions?.length ?? 0), assessmentConfig:assessment,activities });

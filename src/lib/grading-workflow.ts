@@ -1,9 +1,11 @@
+import { essayEvidence, essayTextForMarking } from "./assessment-essay-evidence";
 import { getRawDb } from "@/db/raw";
 import { gradeQuestionsWithAi } from "./assessment-ai";
 import { assessmentPassMark, gradeRuleQuestions, type AssessmentConfigRecord } from "./assessment-policy";
 import { evaluateCourseCompletion, issueCertificateIfComplete } from "./course-completion";
 import { notify, notifyTeachers } from "./delivery-notifications";
 import { parseRecord } from "./course-access";
+import { futureAssessmentRelease } from "./delivery-policy";
 import { recordAudit } from "./audit";
 
 export function recomputeAssessment(database: import("node:sqlite").DatabaseSync,email:string,code:string) {
@@ -49,11 +51,24 @@ export async function processGradingJobs() {
     const row=await db.prepare("SELECT * FROM assessment_submissions WHERE id=?").bind(job.submission_id).first<{id:number;user_email:string;course_code:string;status:string;answers_json:string}>();
     if(!row || !["submitted","awaiting_marking"].includes(row.status)) {await db.prepare("UPDATE grading_jobs SET state='cancelled' WHERE id=?").bind(job.id).run();continue;}
     try {
-      const config=parseRecord<AssessmentConfigRecord&{markingMode?:string}>(job.config_json,{}),questions=config.questions??[],answers=parseRecord<Record<string,unknown>>(row.answers_json,{}),rule=gradeRuleQuestions(questions,answers);
-      const ai=rule.aiQuestions.length?await gradeQuestionsWithAi(rule.aiQuestions,answers):[];
+      const config=parseRecord<AssessmentConfigRecord&{markingMode?:string;releaseAt?:string}>(job.config_json,{}),questions=config.questions??[],answers=parseRecord<Record<string,unknown>>(row.answers_json,{}),rule=gradeRuleQuestions(questions,answers);
+      const gradingAnswers = { ...answers };
+      for (const question of rule.aiQuestions) {
+        const file = essayEvidence(answers[question.id]);
+        if (file) gradingAnswers[question.id] = await essayTextForMarking(file, row.user_email);
+      }
+      const ai=rule.aiQuestions.length?await gradeQuestionsWithAi(rule.aiQuestions,gradingAnswers):[];
       const score=Math.floor(100*(rule.earned+ai.reduce((sum,item)=>sum+item.earned,0))/Math.max(1,rule.total)),passed=score>=assessmentPassMark(config),assisted=config.markingMode==="assisted";
       const feedback=[...rule.feedback.filter(f=>f.markingMode==="rule"),...ai];
+      const releaseAt = assisted ? "" : futureAssessmentRelease({ assessmentReleaseMode: "scheduled", assessmentReleaseAt: config.releaseAt });
+
       const applied=db.transaction(native=>{
+        if (releaseAt) {
+          if (!native.prepare("SELECT id FROM assessment_submissions WHERE id=? AND status='submitted'").get(row.id)) return false;
+          stageAssessmentDecision(native, row.id, releaseAt, { status: "marked", score, passed, feedback: "", automaticScore: score, automaticFeedback: feedback });
+          native.prepare("UPDATE grading_jobs SET state='completed',last_error=NULL,locked_at=NULL WHERE id=?").run(job.id);
+          return true;
+        }
         const result=native.prepare("UPDATE assessment_submissions SET status=?,auto_score=?,final_score=?,passed=?,auto_feedback_json=?,marked_at=CASE WHEN ?='marked' THEN CURRENT_TIMESTAMP ELSE NULL END WHERE id=? AND status='submitted'").run(assisted?"awaiting_marking":"marked",score,assisted?null:score,assisted?0:passed?1:0,JSON.stringify(feedback),assisted?"awaiting_marking":"marked",row.id);
         native.prepare("UPDATE grading_jobs SET state='completed',last_error=NULL,locked_at=NULL WHERE id=?").run(job.id);
         if(result.changes&&!assisted)recomputeAssessment(native,row.user_email,row.course_code);
@@ -61,6 +76,7 @@ export async function processGradingJobs() {
       });
       if(applied) {
         await recordAudit("system","assessment.processed",{submissionId:row.id,courseCode:row.course_code,score,assisted});
+        if(releaseAt) continue;
         if(assisted)await notifyTeachers(row.course_code,`mark-${row.id}`,"Assessment ready for approval",`Submission ${row.id} has an AI-assisted draft. A marker must approve the final result.`);
         else {await issueCertificateIfComplete(row.user_email,row.course_code);await notify(row.user_email,`grade-${row.id}`,"assessment","Assessment feedback available",`Your result for ${row.course_code} is ${score}%.`,"/?view=assessments");}
       }
@@ -71,4 +87,45 @@ export async function processGradingJobs() {
     }
   }
   return jobs.length;
+}
+
+type AssessmentDecision = { status: "marked" | "resubmit"; score: number | null; passed: boolean; feedback: string; marker?: string; automaticScore?: number; automaticFeedback?: unknown[] };
+
+export function stageAssessmentDecision(database: import("node:sqlite").DatabaseSync, submissionId: number, releaseAt: string, decision: AssessmentDecision) {
+  database.prepare(`INSERT INTO assessment_result_queue(submission_id,release_at,result_json) VALUES(?,?,?)
+    ON CONFLICT(submission_id) DO UPDATE SET release_at=excluded.release_at,result_json=excluded.result_json`)
+    .run(submissionId, releaseAt, JSON.stringify(decision));
+  database.prepare("UPDATE assessment_submissions SET status='awaiting_marking',auto_score=NULL,final_score=NULL,passed=0,auto_feedback_json='[]',marker_feedback='',marked_at=NULL WHERE id=?").run(submissionId);
+}
+
+export async function releaseAssessmentResults(email?: string, code?: string) {
+  const db = getRawDb();
+  const released = db.transaction(database => {
+    const due = database.prepare(`SELECT q.submission_id,q.result_json,s.user_email,s.course_code FROM assessment_result_queue q
+      JOIN assessment_submissions s ON s.id=q.submission_id WHERE q.release_at<=? AND (?='' OR s.user_email=?) AND (?='' OR s.course_code=?)
+      ORDER BY q.release_at,q.submission_id LIMIT 50`).all(new Date().toISOString(), email ?? "", email ?? "", code ?? "", code ?? "") as
+      { submission_id: number; result_json: string; user_email: string; course_code: string }[];
+    for (const row of due) {
+      const decision = JSON.parse(row.result_json) as AssessmentDecision;
+      database.prepare(`UPDATE assessment_submissions SET status=?,final_score=?,passed=?,marker_feedback=?,marked_by_email=?,marked_at=CURRENT_TIMESTAMP,
+        auto_score=COALESCE(?,auto_score),auto_feedback_json=COALESCE(?,auto_feedback_json) WHERE id=?`)
+        .run(decision.status, decision.score, decision.passed ? 1 : 0, decision.feedback, decision.marker ?? null, decision.automaticScore ?? null,
+          decision.automaticFeedback ? JSON.stringify(decision.automaticFeedback) : null, row.submission_id);
+      database.prepare("DELETE FROM assessment_result_queue WHERE submission_id=?").run(row.submission_id);
+      recomputeAssessment(database, row.user_email, row.course_code);
+    }
+    return due;
+  });
+  for (const row of released) {
+    const decision = JSON.parse(row.result_json) as AssessmentDecision;
+    try {
+      await reviewAffectedCredential(row.user_email,row.course_code,`Assessment ${row.submission_id} released.`);
+      if (decision.passed) await issueCertificateIfComplete(row.user_email,row.course_code);
+      await notify(row.user_email,`scheduled-grade-${row.submission_id}`,"assessment","Assessment result available",
+        decision.feedback || `Your result for ${row.course_code} is ${decision.score}%.`,"/?view=assessments");
+    } catch {
+      // The public result is durable. Credential maintenance can reconcile later.
+    }
+  }
+  return released.length;
 }

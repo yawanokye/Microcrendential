@@ -62,7 +62,7 @@ function stablePrompt(question: AssessmentQuestionRecord) {
   return `You are grading one University of Cape Coast microcredential assessment response.\n\nGRADING RULES\n- Use only the approved question, model answer/key points and facilitator rubric below.\n- Do not create new criteria or alter the mark allocation.\n- Award a score from 0 to ${max}. Never award more than ${max}.\n- Apply the rubric consistently to every learner.\n- A missing or irrelevant response earns zero where the rubric supports that result.\n- Give concise criterion-based feedback and a practical next step.\n- Do not infer facts about the learner.\n\nQUESTION TYPE\n${question.type}\n\nAPPROVED QUESTION\n${String(question.prompt ?? "").trim()}\n\nMODEL ANSWER / KEY POINTS\n${String(question.correctAnswer ?? "").trim() || "No separate model answer supplied; rely strictly on the rubric."}\n\nFACILITATOR RUBRIC\n${String(question.scheme ?? "").trim()}\n\nMAXIMUM MARK\n${max}\n\nLEARNING OUTCOME IDS\n${(question.outcomeIds ?? []).join(", ") || "Not specified"}`;
 }
 
-export async function gradeQuestionWithAi(question: AssessmentQuestionRecord, answer: unknown, options?: { imageDataUrl?: string }): Promise<AiQuestionGrade> {
+export async function gradeQuestionWithAi(question: AssessmentQuestionRecord, answer: unknown, options?: { imageDataUrl?: string; timeoutMs?: number }): Promise<AiQuestionGrade> {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) throw new Error("OPENAI_API_KEY is not configured for automated rubric grading.");
   const model = modelFor(question, answer);
@@ -70,7 +70,7 @@ export async function gradeQuestionWithAi(question: AssessmentQuestionRecord, an
   const learnerAnswer = typeof answer === "string" ? answer : JSON.stringify(answer ?? null);
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
-    signal: AbortSignal.timeout(Math.min(180, Math.max(30, Number(process.env.ASSESSMENT_AI_TIMEOUT_SECONDS) || 90)) * 1000),
+    signal: AbortSignal.timeout(options?.timeoutMs ?? Math.min(180, Math.max(30, Number(process.env.ASSESSMENT_AI_TIMEOUT_SECONDS) || 90)) * 1000),
     headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
     body: JSON.stringify({
       model,
@@ -139,7 +139,7 @@ export async function gradeActivityEvidenceWithAi(input: {
   gradingMode?: "ai_auto" | "ai_luna" | "ai_terra";
   evidence: unknown;
   imageDataUrl?: string;
-}) {
+}, options?: { timeoutMs?: number }) {
   const question: AssessmentQuestionRecord = {
     id: input.id,
     type: "Practical assignment",
@@ -150,5 +150,5 @@ export async function gradeActivityEvidenceWithAi(input: {
     gradingMode: input.gradingMode ?? "ai_auto",
     outcomeIds: [],
   };
-  return gradeQuestionWithAi(question, input.evidence, { imageDataUrl: input.imageDataUrl });
+  return gradeQuestionWithAi(question, input.evidence, { imageDataUrl: input.imageDataUrl, timeoutMs: options?.timeoutMs });
 }
