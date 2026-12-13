@@ -1,3 +1,7 @@
+import { applyRequiredActivityPolicy, ensureStructuredLearningActivities } from "@/lib/structured-learning-activities";
+import { FINAL_ASSESSMENT_PASS_MARK, REQUIRED_ACTIVITY_POLICY } from "@/lib/learner-progression-policy";
+import { validateAssessmentForPublication, type AssessmentConfigRecord } from "@/lib/assessment-policy";
+import { wholeCourseSourceIssue } from "@/lib/whole-course-assessment-source";
 import { coursePermission } from "@/lib/course-access";
 import { getRawDb } from "@/db/raw";
 import { requireActiveProfile } from "@/lib/accounts";
@@ -127,10 +131,16 @@ function sourcePayload(row: CourseSourceRow): RevisionPayload {
 
 function qualityFor(payload: RevisionPayload) {
   const questions = Array.isArray(payload.assessmentConfig.questions) ? payload.assessmentConfig.questions : [];
-  return evaluateCourseQuality({ title: payload.title, description: payload.description, design: payload.design, materials: payload.materials, questionCount: questions.slice(0, payload.questionLimit).length });
+  return evaluateCourseQuality({ title: payload.title, description: payload.description, design: payload.design, materials: payload.materials, questionCount: questions.slice(0, payload.questionLimit).length, assessmentConfig: payload.assessmentConfig as AssessmentConfigRecord, activities: ensureStructuredLearningActivities(payload.materials, payload.activities) });
 }
 
+function newFinalAssessmentIssue(payload: RevisionPayload) {
+  const assessment = payload.assessmentConfig as AssessmentConfigRecord;
+  if (!assessment.wholeCourse) return "";
+  return wholeCourseSourceIssue(payload.design, payload.materials, assessment) || validateAssessmentForPublication(assessment, payload.questionLimit).issues[0] || "";
+}
 function validateForReview(payload: RevisionPayload) {
+  const wholeAssessmentIssue = newFinalAssessmentIssue(payload); if (wholeAssessmentIssue) return wholeAssessmentIssue;
   if (!payload.title || !payload.code || !payload.discipline) return "Course title, code and discipline are required.";
   const quality = qualityFor(payload);
   if (!quality.ready) return `Complete the publish-readiness checks before review: ${quality.checks.filter((check) => !check.passed).map((check) => check.label).join(", ")}.`;
@@ -206,6 +216,8 @@ export async function PUT(request: Request) {
   if (existing.status === "approved") return Response.json({ error: "This revision has already been published." }, { status: 409 });
   if (existing.version_number !== expectedVersion) return Response.json({ error: "This revision changed in another session. Reload it before saving." }, { status: 409 });
   const payload = normalizePayload(value);
+  payload.activities = applyRequiredActivityPolicy(payload.materials, payload.activities);
+  payload.assessmentConfig = { ...payload.assessmentConfig, passMark: FINAL_ASSESSMENT_PASS_MARK, progressionPolicy: REQUIRED_ACTIVITY_POLICY };
   const source=await db.prepare("SELECT c.code,c.design_json FROM course_revisions r JOIN course_drafts c ON c.id=r.course_id WHERE r.id=?").bind(id).first<{code:string;design_json:string}>();
   if(source&&source.code!==payload.code)return Response.json({error:"The saved offering code is permanent."},{status:409});
   if(source&&account.profile.role!=="admin"){const prior=normalizeCourseDesign(parseJson(source.design_json,{}));payload.design.priceGhs=prior.priceGhs;payload.design.certificateFeeGhs=prior.certificateFeeGhs;}
@@ -238,6 +250,7 @@ export async function PATCH(request: Request) {
   if (revision.status !== "pending_review" && revision.status !== "rejected") return Response.json({ error: "Only submitted or returned revisions can receive a decision." }, { status: 409 });
   const payload = normalizePayload(parseJson<Record<string, unknown>>(revision.payload_json, {}));
   const quality = qualityFor(payload);
+  if (value.status === "active") { const issue = newFinalAssessmentIssue(payload); if (issue) return Response.json({ error: issue }, { status: 409 }); }
   const administrativeOverride = value.status === "active" && !quality.ready;
   if (administrativeOverride && value.administrativeOverride !== true) return Response.json({ error: "This revision requires a recorded administrator exception.", quality, requiresAdministrativeOverride: true }, { status: 409 });
   if (administrativeOverride && !reviewComment) return Response.json({ error: "Add an administrator justification before approving this revision as an exception." }, { status: 400 });

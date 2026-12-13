@@ -50,7 +50,8 @@ const quality: Record<string, StudioIssueAction> = {
   objectives: outcomes["Course objectives"], outcomes: outcomes["Measurable outcomes"], structure: content["Learning sequence"],
   "ai-review": content["AI teaching notes and alignment"],
   alignment: content["Outcome coverage"], accessible: content["Accessible content"], assessment: assessment["Question previewed and approved"],
-  activities: content["Learning activity grading"], "working-labs": { stage: "content", selector: "#working-lab-author", label: "Review working labs" },
+  "lesson-questions": content["Learning activity grading"], activities: content["Learning activity grading"], "working-labs": { stage: "content", selector: "#working-lab-author", label: "Review working labs" },
+  "assessment-release": { stage: "assessment", selector: "#studio-assessment-settings", label: "Set result release" },
   assurance: assessment["Optional corporate controls"],
 };
 export function studioIssueAction(stage: StudioIssueStage, label: string, qualityId?: string, broader = false): StudioIssueAction {

@@ -1,3 +1,4 @@
+import { interactiveLabels, type InteractiveKind } from "@/lib/interactive-activities";
 import { normalizeTeachingFocus, type TeachingFocus } from "@/lib/course-development";
 import { after } from "next/server";
 import { queueCourseAi, processWholeCourseAiJob, recoverStaleAiJobs, ensureAiTables } from "@/lib/course-ai-jobs";
@@ -127,6 +128,8 @@ export async function POST(request: Request) {
     const input: GenerateInput = { mode,provider,
       ...(purpose === "cpd" || purpose === "workplace" ? { authoringPurpose: purpose } : {}),
       ...(field(form, "employeesOnly", 8) === "true" ? { employeesOnly: true } : {}),sourceText,sourceTotalCharacters,sourceSpans,sourceNote,sectionCount,preferredTitle,preferredDiscipline,sourceFile,readingSource,media,targetMaterialId:field(form,"targetMaterialId",80),targetCourseCode:field(form,"targetCourseCode",80),stage:field(form,"stage",20)==="outline"?"outline":"lessons",brief:sectionedRedesign?undefined:brief,action:field(form,"action",1000),approvedOutline:field(form,"approvedOutline",24000) };
+    const practiceKind = field(form,"practiceKind",30) as InteractiveKind;
+    if (mode === "lesson" && Object.hasOwn(interactiveLabels,practiceKind)) input.practiceKind = practiceKind;
     if (sectionedRedesign) {
       if (!input.targetCourseCode) return Response.json({error:"Open a saved course before redesigning it."},{status:400});
       input.generationStrategy = "sectioned";

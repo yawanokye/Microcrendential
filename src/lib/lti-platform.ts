@@ -1,3 +1,4 @@
+import { priorSectionIssue } from "./course-activity-progress";
 import { createHash, createCipheriv, createDecipheriv, randomBytes, generateKeyPairSync } from "node:crypto";
 import { createLocalJWKSet, exportJWK, importPKCS8, jwtVerify, SignJWT, type JSONWebKeySet, type JWTPayload } from "jose";
 import { getRawDb } from "@/db/raw";
@@ -123,6 +124,8 @@ export async function initiateLtiLaunch(profile: AccountProfile, input: { course
     courseTitle = access.course.title;
     activity = ensureStructuredLearningActivities(parseRecord<CourseMaterialRecord[]>(access.course.materials_json, []), parseRecord(access.course.activities_json, [])).find(a => a.id === input.activityId)!;
     if (!activity?.lti || !activity.materialId) throw new LtiError("This external learning activity was not found.", 404);
+    const sequenceIssue = await priorSectionIssue(profile.email, access.course, { activity });
+    if (sequenceIssue) throw new LtiError(sequenceIssue, 409);
   } else {
     if (!preview || !["admin", "facilitator"].includes(profile.role)) throw new LtiError("Teaching access is required.", 403);
     const course = await getRawDb().prepare("SELECT title,materials_json,activities_json FROM course_drafts WHERE code=?").bind(input.courseCode).first<{ title: string; materials_json: string; activities_json: string }>();

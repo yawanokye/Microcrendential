@@ -21,6 +21,11 @@ export async function POST(request: Request) {
   const title = clip(body.title, 240);
   const count = Number(body.count);
   const format = body.format as AiAssessmentFormat;
+  const rubricRequest = object(body.rubricFor);
+  const rubricFor = body.rubricFor ? { prompt: clip(rubricRequest.prompt, 1800), points: Number(rubricRequest.points) } : undefined;
+  if (rubricFor && (count !== 1 || format !== "Essay" || rubricFor.prompt.length < 10 || !Number.isInteger(rubricFor.points) || rubricFor.points < 1 || rubricFor.points > 100)) {
+    return Response.json({ error: "Write the essay prompt and set its total points before drafting the rubric." }, { status: 400 });
+  }
   const outcomes = (Array.isArray(body.outcomes) ? body.outcomes.slice(0, 20) : []).flatMap(item => {
     const outcome = object(item), id = clip(outcome.id, 80), statement = clip(outcome.statement, 600);
     return id && statement ? [{ id, statement }] : [];
@@ -40,7 +45,7 @@ export async function POST(request: Request) {
     const id = queueCourseAi(account.profile.email, {
       mode: "assessment", provider: "auto", sectionCount: 1, targetCourseCode: courseCode,
       preferredTitle: title, sourceText: clip(body.lessonContext, 10000),
-      assessmentRequest: { count, format, outcomes, previousPrompts },
+      assessmentRequest: { count, format, outcomes, previousPrompts, rubricFor },
     });
     after(() => processWholeCourseAiJob(id));
     await recordAudit(account.profile.email, "course_ai.assessment_queued", { jobId: id, courseCode, count, format });

@@ -1,3 +1,4 @@
+import { enrolledColabActivity } from "@/lib/course-activity-progress";
 import { getRawDb } from "@/db/raw";
 import { requireActiveProfile } from "@/lib/accounts";
 import { coursePermission, enrolledCourse, parseRecord } from "@/lib/course-access";
@@ -20,7 +21,12 @@ async function evidence(type:EvidenceType,id:number) {
     const activity = ensureStructuredLearningActivities(parseRecord<CourseMaterialRecord[]>(course?.materials_json, []), parseRecord<unknown[]>(course?.activities_json, [])).find(a => a.id === row.activity_id);
     return { ...row, title: activity?.title, instructions: activity?.instructions, rubric: activity?.rubric };
   }
-  if(type==="colab")return db.prepare("SELECT s.*,a.course_code,a.max_mark,a.pass_mark,a.rubric FROM colab_submissions s JOIN colab_assignments a ON a.id=s.assignment_id WHERE s.id=?").bind(id).first<EvidenceRow>();
+  if(type==="colab") {
+    const row=await db.prepare("SELECT s.*,a.course_code,a.title,a.max_mark,a.pass_mark,a.rubric FROM colab_submissions s JOIN colab_assignments a ON a.id=s.assignment_id WHERE s.id=?").bind(id).first<EvidenceRow>();
+    if (!row) return null;
+    const activity=enrolledColabActivity(await enrolledCourse(row.learner_email,row.course_code),String(row.title||""));
+    return activity ? { ...row,max_mark:activity.maxMark||100,pass_mark:activity.passMark,rubric:activity.rubric } : row;
+  }
   if(type==="virtual") {const row=await db.prepare("SELECT * FROM virtual_lab_submissions WHERE id=?").bind(id).first<EvidenceRow>();if(row){const course=await enrolledCourse(row.learner_email,row.course_code),activity=parseRecord<{practicalId?:string;maxMark?:number;passMark?:number;rubric?:string}[]>(course?.activities_json,[]).find(a=>a.practicalId===row.practical_id);return {...row,max_mark:Math.max(1,Number(activity?.maxMark)||100),pass_mark:Number(activity?.passMark)||60,rubric:activity?.rubric};} }
   return null;
 }

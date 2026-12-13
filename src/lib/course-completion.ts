@@ -1,3 +1,4 @@
+import { activityProgress } from "./course-activity-progress";
 import { feeState, feeStateNative } from "./learning-billing";
 import { assuranceCompletion } from "./assessment-assurance";
 import { getRawDb } from "@/db/raw";
@@ -10,17 +11,6 @@ import { certificateIssuerName, isCpdAward, requiresPartnerSignatory, requiresUc
 import { officialCredentialsEnabled } from "@/lib/platform-mode";
 import { enrolledCourse, parseRecord } from "./course-access";
 import { assessmentRequired } from "./delivery-policy";
-
-type CourseActivity = {
-  id?: string;
-  kind?: "colab" | "virtual_lab" | "inline";
-  title?: string;
-  required?: boolean;
-  practicalId?: string;
-  materialId?: string;
-  maxMark?: number;
-  passMark?: number;
-};
 
 export type CompletionRequirement = {
   id: string;
@@ -72,7 +62,7 @@ const parseJson = <T,>(value: string, fallback: T) => { try { return JSON.parse(
 const parseActivities = (materialsJson: string, activitiesJson: string) => ensureStructuredLearningActivities(
   parseJson<CourseMaterialRecord[]>(materialsJson, []),
   parseJson<unknown[]>(activitiesJson, []),
-) as CourseActivity[];
+);
 
 // Completion evidence can change between the initial evaluation and a write.
 // Recheck these mutable requirements while holding the SQLite write transaction.
@@ -126,48 +116,16 @@ export async function evaluateCourseCompletion(userEmail: string, courseCode: st
     requirements.push({id:`content-${material.resolvedId}`,type:"content",label:material.title?.trim()||`Required lesson ${index+1}`,complete:Boolean(progress?.completed),evidence:progress?.completed?`Completed ${progress.completed_at??"during this enrolment"}`:"Open the lesson and select Continue"});
   }
 
-  for (const [index, activity] of parseActivities(course.materials_json, course.activities_json).filter((item) => item.required !== false || design.delivery.requiredPracticalIds.includes(String(item.id))).entries()) {
-    if (activity.kind === "virtual_lab") {
-      const practicalId = String(activity.practicalId ?? "").trim();
-      const submission = practicalId ? await db.prepare("SELECT id, status, mark, feedback, assessed_at FROM virtual_lab_submissions WHERE learner_email = ? AND practical_id = ? AND course_code=? ORDER BY id DESC LIMIT 1")
-        .bind(userEmail, practicalId,courseCode).first<{ id: number; status:string; mark: number | null; feedback:string; assessed_at: string | null }>() : null;
-      const maximum=Math.max(1,Number(activity.maxMark)||100),threshold=Math.min(100,Math.max(1,Number(activity.passMark)||60));
-      const percentage=submission?.mark===null||submission?.mark===undefined?null:(Number(submission.mark)/maximum)*100;
-      const activityPassed=Boolean(submission&&submission.status==="assessed"&&percentage!==null&&percentage>=threshold&&submission.feedback?.trim());
-      requirements.push({
-        id: String(activity.id || `virtual-lab-${index + 1}`),
-        type: "virtual_lab",
-        label: activity.title?.trim() || "Required virtual practical",
-        complete: activityPassed,
-        evidence: submission ? `Submission ${submission.id} · ${submission.mark ?? 0}/${maximum} · pass mark ${threshold}% · ${submission.assessed_at ?? submission.status}` : "Passing practical evidence required",
-      });
-    }
-    if (activity.kind === "colab") {
-      const title = String(activity.title ?? "").trim();
-      const assignment = title ? await db.prepare("SELECT id FROM colab_assignments WHERE course_code = ? AND title = ? AND status = 'active' ORDER BY id DESC LIMIT 1")
-        .bind(course.code, title).first<{ id: number }>() : null;
-      const submission = assignment ? await db.prepare("SELECT id, mark, feedback, assessed_at FROM colab_submissions WHERE assignment_id = ? AND learner_email = ? AND passed = 1 AND length(trim(feedback)) > 0 ORDER BY assessed_at DESC, id DESC LIMIT 1")
-        .bind(assignment.id, userEmail).first<{ id: number; mark: number | null; feedback:string; assessed_at: string | null }>() : null;
-      requirements.push({
-        id: String(activity.id || `colab-${index + 1}`),
-        type: "colab",
-        label: activity.title?.trim() || "Required Colab activity",
-        complete: Boolean(submission),
-        evidence: submission ? `Submission ${submission.id} · ${submission.mark ?? 0} marks · ${submission.assessed_at ?? "assessed"}` : "Passing notebook evidence required",
-      });
-    }
-    if (activity.kind === "inline") {
-      const activityId = String(activity.id || `inline-${index + 1}`);
-      const submission = await db.prepare("SELECT id,mark,max_mark,pass_mark,feedback,assessed_at FROM material_activity_submissions WHERE user_email=? AND course_code=? AND activity_id=? AND passed=1 AND length(trim(feedback))>0 ORDER BY assessed_at DESC,id DESC LIMIT 1")
-        .bind(userEmail, course.code, activityId).first<{id:number;mark:number|null;max_mark:number;pass_mark:number;feedback:string;assessed_at:string|null}>();
-      requirements.push({
-        id: activityId,
-        type: "learning_activity",
-        label: activity.title?.trim() || "Required section learning activity",
-        complete: Boolean(submission),
-        evidence: submission ? `Submission ${submission.id} · ${submission.mark ?? 0}/${submission.max_mark} · pass mark ${submission.pass_mark}% · feedback recorded` : "Pass this learning activity and receive feedback before the section can be completed",
-      });
-    }
+  for (const activity of parseActivities(course.materials_json, course.activities_json).filter(item => item.required || design.delivery.requiredPracticalIds.includes(item.id))) {
+    const status = await activityProgress(userEmail, course.code, activity);
+    requirements.push({
+      id: activity.id,
+      type: activity.kind === "inline" ? "learning_activity" : activity.kind,
+      label: activity.title,
+      complete: status.passed,
+      evidence: status.mark === null ? `Pass this activity at ${status.passMark}% and receive feedback.`
+        : `${status.mark}/${status.maximum} · pass mark ${status.passMark}% · ${status.passed ? "feedback recorded" : "pass required"}`,
+    });
   }
 
   requirements.push(...await assuranceCompletion(userEmail,course.code,design.assurance));

@@ -3,7 +3,7 @@ import { reviewPendingProgrammeCredentials } from "./programme-credentials";
 import { cleanupAssuranceEvidence } from "./assessment-assurance";
 import { getRawDb } from "@/db/raw";
 import { notify, deliverNotificationEmails } from "./delivery-notifications";
-import { processGradingJobs } from "./grading-workflow";
+import { processGradingJobs, releaseAssessmentResults } from "./grading-workflow";
 import { enrolledCourse, parseRecord } from "./course-access";
 import { normalizeCourseDesign } from "./course-design";
 import { processEvidenceJobs } from "./evidence-workflow";
@@ -11,7 +11,7 @@ import { reconcilePendingPayments } from "./payments";
 import { processQueuedCourseAiJobs } from "./course-ai-jobs";
 
 export async function deliveryMaintenance() {
-  const processed=await processGradingJobs()+await processEvidenceJobs(),db=getRawDb(),now=Date.now();
+  const processed=await processGradingJobs()+await processEvidenceJobs()+await releaseAssessmentResults(),db=getRawDb(),now=Date.now();
   const sessions=await db.prepare("SELECT s.*,e.user_email FROM delivery_sessions s JOIN enrollments e ON e.course_code=s.course_code AND e.status='active' WHERE s.cancelled=0 AND datetime(s.starts_at)>datetime('now') AND datetime(s.starts_at)<=datetime('now','+15 minutes') LIMIT 500").all<{id:number;user_email:string;title:string;starts_at:string;course_code:string}>();
   for(const row of sessions.results)await notify(row.user_email,`reminder-session-${row.id}-${row.starts_at}`,"session","Your live session starts soon",`${row.title} starts at ${row.starts_at}.`,`/?view=live`);
   const enrolments=await db.prepare("SELECT e.user_email,e.course_code FROM enrollments e JOIN notification_preferences p ON p.user_email=e.user_email WHERE e.status='active' AND (p.assessment_reminders=1 OR p.weekly_digest=1) ORDER BY e.id").all<{user_email:string;course_code:string}>();

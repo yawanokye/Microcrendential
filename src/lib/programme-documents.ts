@@ -51,19 +51,67 @@ export async function createTranscriptPdf(t: ProgrammeTranscript, verificationUr
 }
 
 export async function createProgrammeCertificatePdf(c: ProgrammeCertificate, verificationUrl: string) {
-  const s = JSON.parse(c.snapshot_json) as ProgrammeCertificateSnapshot, pdf = await PDFDocument.create(), f = await fonts(pdf), page = pdf.addPage([841.89, 595.28]), width = page.getWidth();
-  page.drawRectangle({ x: 18, y: 18, width: width - 36, height: page.getHeight() - 36, borderColor: navy, borderWidth: 6 }); page.drawRectangle({ x: 29, y: 29, width: width - 58, height: page.getHeight() - 58, borderColor: gold, borderWidth: 1.5 });
-  const crest = await pdf.embedPng(await readFile(join(process.cwd(), "public", "ucc_crest_approved_2026.png"))); const scaled = crest.scaleToFit(52, 58); page.drawImage(crest, { x: (width - scaled.width) / 2, y: 494, ...scaled });
-  centred(page, "UNIVERSITY OF CAPE COAST", f.bold, 20, 465); centred(page, s.academicUnit.slice(0, 100), f.regular, Math.min(11, 690 / Math.max(1, f.regular.widthOfTextAtSize(s.academicUnit.slice(0, 100), 1))), 444);
-  centred(page, ["bachelors", "masters", "doctorate"].includes(s.award) ? "DEGREE CERTIFICATE" : "CERTIFICATE OF AWARD", f.serif, 24, 402, gold);
-  centred(page, "This is to certify that", f.regular, 12, 368);
-  const nameSize = Math.min(29, 690 / Math.max(1, f.serif.widthOfTextAtSize(s.learnerName, 1))); centred(page, s.learnerName, f.serif, nameSize, 327);
-  centred(page, "has fulfilled the approved requirements for", f.regular, 12, 292);
-  let titleSize = 18; while (wrap(s.qualificationTitle, f.bold, titleSize, 690).length > 3 && titleSize > 5) titleSize -= .5; const titleLines = wrap(s.qualificationTitle, f.bold, titleSize, 690); titleLines.forEach((line, i) => centred(page, line, f.bold, titleSize, 258 - i * 23));
-  const detailsY = Math.min(210, 258 - titleLines.length * 23 - 12); centred(page, s.credits + " credits · " + s.termCount + " semesters / terms · Awarded " + s.awardDate, f.regular, 11, detailsY);
-  const signature = async (signatory: ProgrammeCertificateSnapshot["provost"], x: number) => { const stored = await getStoredFile(signatory.fileKey), image = await pdf.embedPng(await sharp(stored.body).png().toBuffer()), scale = image.scaleToFit(150, 44); page.drawImage(image, { x: x + (170 - scale.width) / 2, y: 122, ...scale }); page.drawLine({ start: { x, y: 115 }, end: { x: x + 170, y: 115 }, color: gold, thickness: .6 }); const size = Math.min(10, 170 / Math.max(1, f.bold.widthOfTextAtSize(signatory.name, 1))); page.drawText(signatory.name, { x, y: 100, size, font: f.bold, color: navy }); wrap(signatory.title, f.regular, 8, 170).slice(0, 2).forEach((line, i) => page.drawText(line, { x, y: 86 - i * 11, size: 8, font: f.regular, color: navy })); };
-  await signature(s.provost, s.academicLead ? 508 : 565); if (s.academicLead) await signature(s.academicLead, 145);
-  qr(page, verificationUrl, s.academicLead ? 380 : 90, 85, 75);
-  centred(page, c.credential_code + " · " + s.programmeCode + " · Curriculum " + s.curriculumVersion, f.regular, 8, 54); centred(page, "Academic authority reference: " + s.approvalReference + " · " + s.awardReference, f.regular, 7, 41);
+  const s = JSON.parse(c.snapshot_json) as ProgrammeCertificateSnapshot;
+  const pdf = await PDFDocument.create(), f = await fonts(pdf);
+  const page = pdf.addPage([595.28, 841.89]), width = page.getWidth(), height = page.getHeight();
+  const isDegree = ["bachelors", "masters", "doctorate"].includes(s.award);
+  const ink = rgb(.05, .14, .23), paper = rgb(.997, .996, .982), lightGold = rgb(.81, .70, .45);
+  const area = width - 120;
+  pdf.setTitle(s.qualificationTitle + " | University of Cape Coast");
+  pdf.setSubject("Verifiable academic award");
+  pdf.setAuthor("University of Cape Coast");
+  page.drawRectangle({ x: 0, y: 0, width, height, color: paper });
+  page.drawRectangle({ x: 25, y: 25, width: width - 50, height: height - 50, borderColor: navy, borderWidth: .9 });
+  page.drawRectangle({ x: 31, y: 31, width: width - 62, height: height - 62, borderColor: lightGold, borderWidth: .7 });
+
+  function displayBlock(text: string, font: PDFFont, preferredSize: number, y: number, maxLines: number) {
+    let size = preferredSize, lines = wrap(text, font, size, area);
+    while (lines.length > maxLines && size > 6) { size -= .5; lines = wrap(text, font, size, area); }
+    const lineHeight = 1.22 * size;
+    lines.forEach((line, index) => centred(page, line, font, size, y - lineHeight * index, ink));
+    return y - lineHeight * (lines.length - 1);
+  }
+
+  centred(page, "UNIVERSITY OF CAPE COAST", f.serif, 22, 768, ink);
+  const logo = await pdf.embedPng(await readFile(join(process.cwd(), "public", "ucc_crest_approved_2026.png")));
+  const logoSize = logo.scaleToFit(92, 96);
+  page.drawImage(logo, { x: (width - logoSize.width) / 2, y: 643, ...logoSize });
+  centred(page, "UCC GROWTH+", f.bold, 8.5, 625, muted);
+  centred(page, isDegree ? "DEGREE CERTIFICATE" : "CERTIFICATE OF AWARD", f.bold, 11, 598, ink);
+  page.drawLine({ start: { x: width / 2 - 49, y: 580 }, end: { x: width / 2 + 49, y: 580 }, thickness: .75, color: gold });
+
+  centred(page, "This is to certify that", f.serif, 17, 546, ink);
+  const afterName = displayBlock(s.learnerName, f.serif, 31, 499, 2);
+  centred(page, "having completed the prescribed programme of study", f.serif, 14, afterName - 42, ink);
+  centred(page, isDegree ? "has been admitted to the degree of" : "has been awarded the qualification of", f.serif, 14, afterName - 66, ink);
+  const afterTitle = displayBlock(s.qualificationTitle, f.bold, 23, afterName - 106, 3);
+  displayBlock(s.academicUnit, f.regular, 11, afterTitle - 27, 2);
+  const date = new Date(s.awardDate);
+  const awardDate = Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Accra" }).format(date) : s.awardDate;
+  const dateY = Math.max(225, afterTitle - 63);
+  centred(page, "Awarded " + awardDate + " in Cape Coast, Ghana", f.serif, 12, dateY, ink);
+
+  const signature = async (signatory: ProgrammeCertificateSnapshot["provost"], x: number) => {
+    const stored = await getStoredFile(signatory.fileKey);
+    const image = await pdf.embedPng(await sharp(stored.body).png().toBuffer()), scale = image.scaleToFit(137, 40);
+    page.drawImage(image, { x: x - scale.width / 2, y: 174, ...scale });
+    page.drawLine({ start: { x: x - 74, y: 169 }, end: { x: x + 74, y: 169 }, color: gold, thickness: .6 });
+    const nameSize = Math.min(10, 147 / Math.max(1, f.bold.widthOfTextAtSize(signatory.name, 1)));
+    page.drawText(signatory.name, { x: x - f.bold.widthOfTextAtSize(signatory.name, nameSize) / 2, y: 153, size: nameSize, font: f.bold, color: ink });
+    wrap(signatory.title, f.regular, 8, 147).slice(0, 2).forEach((line, i) =>
+      page.drawText(line, { x: x - f.regular.widthOfTextAtSize(line, 8) / 2, y: 141 - i * 10, size: 8, font: f.regular, color: navy }));
+  };
+  if (s.academicLead) await signature(s.academicLead, width * .30);
+  await signature(s.provost, width * (s.academicLead ? .70 : .50));
+
+  page.drawLine({ start: { x: 58, y: 118 }, end: { x: width - 58, y: 118 }, thickness: .55, color: lightGold });
+  qr(page, verificationUrl, 56, 47, 65);
+  page.drawText("VERIFY THIS AWARD", { x: 137, y: 101, size: 8.5, font: f.bold, color: ink });
+  const verificationLines = [
+    c.credential_code + " | " + s.programmeCode + " | Curriculum " + s.curriculumVersion,
+    s.credits + " credits | " + s.termCount + " semesters / terms",
+    "Approval: " + s.approvalReference + " | Award reference: " + s.awardReference,
+  ].flatMap(text => wrap(text, f.regular, 7.5, width - 191));
+  verificationLines.slice(0, 6).forEach((line, i) => page.drawText(line, { x: 137, y: 88 - i * 8.5, size: 7.5, font: f.regular, color: muted }));
   return pdf.save();
 }

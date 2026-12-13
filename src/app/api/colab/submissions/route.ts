@@ -1,8 +1,9 @@
+import { enrolledColabActivity, priorSectionIssue } from "@/lib/course-activity-progress";
 import { getRawDb } from "@/db/raw";
 import { requireActiveProfile } from "@/lib/accounts";
 import { issueCertificateIfComplete } from "@/lib/course-completion";
 import { after } from "next/server";
-import { queueEvidence, processEvidenceJobs } from "@/lib/evidence-workflow";
+import { queueEvidence, processEvidenceJobs, startEvidenceGrading } from "@/lib/evidence-workflow";
 import { learningAccess, recordEngagement, coursePermission } from "@/lib/course-access";
 import { reviewAffectedCredential } from "@/lib/grading-workflow";
 import { putStoredFile } from "@/lib/render-storage";
@@ -80,27 +81,40 @@ export async function POST(request: Request) {
   `).bind(account.profile.email, assignmentId).first<{ id: number; course_code: string; title:string; instructions:string; rubric:string; max_mark:number; pass_mark:number; grading_mode:string; attempts_allowed: number; due_at: string | null }>();
   if (!assignment) return Response.json({ error: "This Colab assignment is unavailable or you are not enrolled." }, { status: 403 });
   const access=await learningAccess(account.profile,assignment.course_code);if(access.error)return access.error;
-  if (assignment.due_at && Date.now() > Date.parse(assignment.due_at)) return Response.json({ error: "The submission deadline has passed. Contact the facilitator if an extension is required." }, { status: 409 });
+  const activity = enrolledColabActivity(access.course, assignment.title);
+  if (activity && access.course) {
+    const sequenceIssue = await priorSectionIssue(account.profile.email, access.course, { activity });
+    if (sequenceIssue) return Response.json({ error: sequenceIssue }, { status: 409 });
+  }
+  const dueAt = activity ? activity.dueAt : assignment.due_at;
+  const gradingMode = activity?.gradingMode ?? assignment.grading_mode;
+  const maxMark = activity?.maxMark ?? assignment.max_mark;
+  const passMark = activity?.passMark ?? assignment.pass_mark;
+  if (dueAt && Date.now() > Date.parse(dueAt)) return Response.json({ error: "The submission deadline has passed. Contact the facilitator if an extension is required." }, { status: 409 });
   let key: string | null = null;
   let fileName: string | null = null;
   if (hasFile) {
     key = await putStoredFile(`colab-submissions/${assignmentId}`, file, { contentType: "application/x-ipynb+json", originalName: file.name, ownerEmail: account.profile.email });
     fileName = file.name;
   }
-  const aiMode = ["ai_auto","ai_luna","ai_terra"].includes(assignment.grading_mode);
+  const aiMode = ["ai_auto","ai_luna","ai_terra"].includes(gradingMode);
   if (aiMode && !hasFile) return Response.json({ error: "This activity uses automated rubric grading. Upload the completed .ipynb file so the grading engine can inspect the notebook evidence." }, { status: 400 });
   const result = db.transaction(native=>{
     const previous=native.prepare("SELECT COUNT(*) count,MAX(passed) passed,MAX(CASE WHEN status='submitted' THEN 1 ELSE 0 END) pending FROM colab_submissions WHERE assignment_id=? AND learner_email=?").get(assignmentId,account.profile!.email) as {count:number;passed:number;pending:number};
     if(previous.passed)return {error:"You have already passed this notebook activity."};
     if(previous.pending)return {error:"Your saved notebook is awaiting feedback. Wait for its decision before using another attempt."};
-    const attemptNumber=previous.count+1;if(attemptNumber>assignment.attempts_allowed)return {error:"You have used all permitted submission attempts."};
+    const attemptNumber=previous.count+1;if(attemptNumber>(activity?.attemptsAllowed ?? assignment.attempts_allowed))return {error:"You have used all permitted submission attempts."};
     const inserted=native.prepare("INSERT INTO colab_submissions(assignment_id,learner_email,attempt_number,submission_type,notebook_key,notebook_file_name,notebook_url,status) VALUES(?,?,?,?,?,?,?,'submitted')").run(assignmentId,account.profile!.email,attemptNumber,hasFile?"file":"link",key,fileName,sharingLink||null);
     return {id:Number(inserted.lastInsertRowid),attemptNumber};
   });
   if("error" in result)return Response.json({error:result.error},{status:409});
-  if(aiMode){await queueEvidence("colab",result.id,assignment.course_code,account.profile.email,{id:`colab-${assignment.id}`,title:assignment.title,instructions:assignment.instructions,rubric:assignment.rubric,maxMark:assignment.max_mark,gradingMode:assignment.grading_mode as "ai_auto"|"ai_luna"|"ai_terra",evidence:notebookText},assignment.pass_mark);after(()=>processEvidenceJobs().then(()=>{}));}
+  if(aiMode){await queueEvidence("colab",result.id,assignment.course_code,account.profile.email,{id:`colab-${assignment.id}`,title:assignment.title,instructions:activity?.instructions ?? assignment.instructions,rubric:activity?.rubric ?? assignment.rubric,maxMark,gradingMode:gradingMode as "ai_auto"|"ai_luna"|"ai_terra",evidence:notebookText},passMark);
+    await startEvidenceGrading("colab", result.id, activity?.gradingTiming);
+    after(()=>processEvidenceJobs().then(()=>{}));
+  }
   await recordEngagement(account.profile.email,assignment.course_code,"evidence");
-  return Response.json({ submission: { id: result.id, assignmentId, attemptNumber:result.attemptNumber, status: "submitted" } }, { status: 201 });
+  const latest = activity?.gradingTiming === "instant" ? await db.prepare("SELECT status,mark,passed,feedback FROM colab_submissions WHERE id=?").bind(result.id).first() : null;
+  return Response.json({ submission: { id: result.id, assignmentId, attemptNumber:result.attemptNumber, status: "submitted", ...latest } }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {

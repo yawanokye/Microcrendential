@@ -19,3 +19,8 @@ export function buildCourseOutline(sections: CourseSection[], materials: CourseM
       : []),
   }));
 }
+
+export function activitySectionIndex(activity: { sectionId?: string; materialId?: string }, materials: CourseMaterialRecord[], sections: CourseSection[]) {
+  const lesson = materials.find((material, index) => materialKey(material, index) === activity.materialId);
+  return materialSectionIndex({ sectionId: lesson?.sectionId || activity.sectionId }, sections);
+}

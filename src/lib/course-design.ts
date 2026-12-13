@@ -1,3 +1,4 @@
+import { ACTIVITY_PASS_MARK, MIN_LESSON_QUESTIONS, REQUIRED_ACTIVITY_POLICY } from "./learner-progression-policy";
 import { learningLabIssues, type LearningLab } from "./learning-labs";
 import { materialAccessibilityIssues } from "./course-accessibility";
 import { defaultAssurancePolicy, normalizeAssurancePolicy, assuranceIssues, type AssurancePolicy } from "./assessment-assurance-policy";
@@ -5,7 +6,7 @@ import { externalActivityIssues, type ExternalActivity } from "./lti-types";
 import { interactiveIssues, type InteractiveActivity } from "./interactive-activities";
 import { validateAssessmentForPublication, type AssessmentConfigRecord } from "@/lib/assessment-policy";
 import { defaultCertificateConfiguration, normalizeCertificateConfiguration, validateCertificateConfiguration, type CertificateConfiguration } from "@/lib/certificate-policy";
-import { assessmentRequired, defaultDeliveryPolicy, normalizeDeliveryPolicy, type DeliveryPolicy } from "./delivery-policy";
+import { assessmentReleaseIssue, assessmentRequired, defaultDeliveryPolicy, normalizeDeliveryPolicy, type DeliveryPolicy } from "./delivery-policy";
 
 export type LearningOutcome = {
   id: string;
@@ -63,6 +64,7 @@ export type CourseDesign = {
 };
 
 export type CourseMaterialRecord = {
+  suppressEmbeddedActivity?: boolean;
   id?: string;
   title: string;
   kind: string;
@@ -244,10 +246,14 @@ export function evaluateCourseQuality(input: {
   const mappedOutcomes = new Set(materials.flatMap((material) => material.outcomeIds ?? []));
   const isBroaderCredential = design.credentialStructure === "broader";
   const needsAssessment = assessmentRequired(design.certificate.awardType);
+  const releaseIssue = needsAssessment && !isBroaderCredential ? assessmentReleaseIssue(design.delivery) : "";
   const certificateValidation = validateCertificateConfiguration(design.certificate);
   const componentCodes = new Set(design.componentCredentialCodes);
   const mappedBroaderOutcomes = new Set(design.componentOutcomeMappings.filter((mapping) => componentCodes.has(mapping.componentCourseCode) && mapping.componentOutcomeIds.length).map((mapping) => mapping.broaderOutcomeId));
   const legacyStackingValid = !design.broaderCredentialCode && !design.broaderCredentialTitle && design.broaderCredentialRequiredCodes.length === 0 ? true : Boolean(design.broaderCredentialCode && design.broaderCredentialTitle && design.broaderCredentialRequiredCodes.length >= 2);
+  const currentPolicy = assessmentConfig?.progressionPolicy === REQUIRED_ACTIVITY_POLICY;
+  const lessonQuizIssues = currentPolicy ? activities.flatMap(activity =>
+    activity.interactive ? interactiveIssues(activity.interactive, MIN_LESSON_QUESTIONS).map(issue => `${activity.title || "Lesson assessment"}: ${issue}`) : []) : [];
   const checks: CourseQualityCheck[] = [
     { id: "assurance", label: "Optional corporate assessment settings", passed: assuranceIssues(design.assurance,design.outcomes.map(o=>o.id)).length===0, detail: assuranceIssues(design.assurance,design.outcomes.map(o=>o.id)).join(" ")||"Optional controls are ready or switched off." },
     { id: "identity", label: "Clear course identity", passed: title.trim().length >= 8 && description.trim().length >= 80, detail: "Use a specific title and a learner-facing description of at least 80 characters." },
@@ -262,7 +268,13 @@ export function evaluateCourseQuality(input: {
     { id: "alignment", label: isBroaderCredential ? "Broader outcomes mapped to components" : "Outcome alignment", passed: isBroaderCredential ? design.outcomes.length > 0 && design.outcomes.every((outcome) => mappedBroaderOutcomes.has(outcome.id)) : design.outcomes.length > 0 && design.outcomes.every((outcome) => mappedOutcomes.has(outcome.id)), detail: isBroaderCredential ? "Map every broader-credential outcome to evidence in one or more selected component microcredentials." : "Map at least one learning block to every course outcome." },
     { id: "accessible", label: "Accessible learning content", passed: Boolean(design.accessibilityStatement) && (isBroaderCredential || materials.every((material) => materialAccessibilityIssues(material).length === 0)), detail: isBroaderCredential ? "Accessibility remains governed by the already-approved component credentials." : "Confirm accessibility for each block and provide reviewed transcripts for published video or audio." },
     { id: "assessment", label: "Award evidence", passed: !needsAssessment || (isBroaderCredential && questionCount === 0) ? true : assessmentConfig ? validateAssessmentForPublication(assessmentConfig, questionCount || 100).valid : questionCount >= 1, detail: !needsAssessment ? "Participation and attendance awards use recorded learning and attendance, without requiring a final assessment pass." : isBroaderCredential && questionCount === 0 ? "Assessment evidence is inherited from approved components." : assessmentConfig ? (validateAssessmentForPublication(assessmentConfig, questionCount || 100).issues[0] ?? "Preview and approve at least one scored question in Assessment. Add a question first if the bank is empty.") : "Preview and approve at least one scored question in Assessment. Add a question first if the bank is empty." },
+    ...(releaseIssue ? [{ id: "assessment-release", label: "Assessment result release", passed: false, detail: releaseIssue }] : []),
     { id: "working-labs", label: "Working labs tested and ready", passed: activities.every(a => !a.lab || !learningLabIssues(a.lab).length && a.lab.reviewed && a.gradingMode === "facilitator" && Boolean(a.title?.trim() && a.instructions?.trim() && (a.rubric?.trim().length || 0) >= 20) && Boolean(a.materialId && materials.some(m => m.id === a.materialId))), detail: "Test each working lab with its dataset, confirm its evidence and outcome links, and attach it to a lesson with a facilitator marking rubric. No working lab is required when none is selected." },
+    ...(currentPolicy ? [{
+      id: "lesson-questions", label: "Lesson assessments and progression",
+      passed: !lessonQuizIssues.length && activities.every(activity => activity.required === true && activity.passMark === ACTIVITY_PASS_MARK),
+      detail: lessonQuizIssues[0] || `Each lesson assessment has at least ${MIN_LESSON_QUESTIONS} items. Every activity is required and needs ${ACTIVITY_PASS_MARK}% to pass.`,
+    }] : []),
     { id: "activities", label: "Authentic activity settings", passed: activities.every((activity) => { if (activity.interactive && interactiveIssues(activity.interactive).length || activity.lti && externalActivityIssues(activity.lti).length) return false; if (!activity.required) return true; const mode = String(activity.gradingMode || "facilitator"); const markingEvidence = activity.lti ? externalActivityIssues(activity.lti).length === 0 : activity.interactive ? interactiveIssues(activity.interactive).length === 0 : mode === "rule" ? Boolean(activity.correctAnswer?.trim()) : Boolean(activity.rubric?.trim()); return Boolean(activity.title?.trim() && activity.instructions?.trim() && markingEvidence && Number(activity.passMark) > 0 && Number(activity.attemptsAllowed) > 0 && activity.sectionId && sectionIds.has(activity.sectionId) && ["facilitator", "rule", "ai_auto", "ai_luna", "ai_terra", "lti"].includes(mode)); }), detail: "Required activities need a course section, instructions, pass mark, attempt limit and a valid rule answer or marking rubric." },
   ];
   const passed = checks.filter((check) => check.passed).length;

@@ -1,3 +1,4 @@
+import { plannedLessonPractice } from "./interactive-activities";
 import { normalizeCourseDesign, type CourseDesign } from "./course-design";
 import type { CourseAiProposal, GenerateInput } from "./course-ai";
 import { selectSectionSource } from "./course-source";
@@ -13,7 +14,7 @@ export function inputForSection(input: GenerateInput, index: number) {
   const outline = approvedCourseOutline(input), section = outline.design.sections[index];
   if (!section) throw new Error("The requested section is outside the approved outline.");
   const selected = selectSectionSource(input.sourceText, input.sourceSpans || [], `${section.title} ${section.description}`);
-  return { input: { ...input, stage: "lessons" as const, sectionCount: 1, sectionTopic: `${section.title}: ${section.description}`, preferredTitle: outline.title, sourceText: selected.text, sourceSpans: selected.spans, approvedOutline: JSON.stringify({ title: outline.title, description: outline.description, discipline: outline.discipline, design: { ...outline.design, sections: [section] } }) }, ranges: selected.originalRanges, weakMatch: selected.weakMatch };
+  return { input: { ...input, stage: "lessons" as const, sectionCount: 1, practiceKind: plannedLessonPractice(index), sectionTopic: `${section.title}: ${section.description}`, preferredTitle: outline.title, sourceText: selected.text, sourceSpans: selected.spans, approvedOutline: JSON.stringify({ title: outline.title, description: outline.description, discipline: outline.discipline, design: { ...outline.design, sections: [section] } }) }, ranges: selected.originalRanges, weakMatch: selected.weakMatch };
 }
 export function analysedCharacterCount(ranges: { start: number; end: number }[]) {
   const ordered = ranges.slice().sort((a, b) => a.start - b.start); let total = 0, end = 0;

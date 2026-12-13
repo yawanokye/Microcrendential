@@ -1,7 +1,7 @@
 import {createHash,randomInt} from "node:crypto";
 import type {DatabaseSync} from "node:sqlite";
 import {getRawDb} from "@/db/raw";
-import {allowedAttempts,learnerSafeAssessmentConfig,type AssessmentQuestionRecord} from "./assessment-policy";
+import {allowedAttempts,learnerSafeAssessmentConfig,questionsForAssessment,type AssessmentConfigRecord,type AssessmentQuestionRecord} from "./assessment-policy";
 import {normalizeAssurancePolicy,type AssurancePolicy} from "./assessment-assurance-policy";
 import {assessmentRequired} from "./delivery-policy";
 import {deleteStoredFile} from "./render-storage";
@@ -27,7 +27,7 @@ export async function assuranceRoster(email:string,code:string){ensureAssuranceT
 export async function startAssuranceSession(email:string,code:string,key:string,course:{design_json:string;assessment_config_json:string;question_limit:number}){
  ensureAssuranceTables();if(!/^[a-zA-Z0-9_-]{32,160}$/.test(key))throw new AssuranceError("Use a valid browser session key.",400);
  const design=parse<{assurance?:unknown;certificate?:{awardType?:string}}>(course.design_json,{}),policy=normalizeAssurancePolicy(design.assurance);if(!assuranceEnabled(policy))throw new AssuranceError("Corporate assessment controls are switched off.");
- const config=parse<{questions?:AssessmentQuestionRecord[];attempts?:string}>(course.assessment_config_json,{}),verificationOnly=!assessmentRequired(design.certificate?.awardType||"microcredential_achievement"),questions=verificationOnly?[]:selectAssuranceQuestions(config.questions||[],course.question_limit,policy);
+ const config=parse<AssessmentConfigRecord>(course.assessment_config_json,{}),verificationOnly=!assessmentRequired(design.certificate?.awardType||"microcredential_achievement"),questions=verificationOnly?[]:selectAssuranceQuestions(config.wholeCourse ? questionsForAssessment(config) : config.questions||[],config.wholeCourse?.questionIds?.length || course.question_limit,policy);
  if(!verificationOnly&&!questions.length)throw new AssuranceError("No approved questions are available for this assessment.");
  const roster=await assuranceRoster(email,code);if(policy.employerRoster&&!roster)throw new AssuranceError("The facilitator must add you to this course’s employee register before starting.");
  if(policy.identityReview&&roster?.identity_status!=="verified")throw new AssuranceError("Your facilitator must complete the employee identity check before you start.");
