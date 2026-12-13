@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizePlan,type RawPlan } from "../src/lib/course-ai";
-import { mergeAiDraft,type StudioAiSnapshot } from "../src/lib/ai-draft-merge";
+import { matchingStudioLessons,mergeAiDraft,type StudioAiSnapshot } from "../src/lib/ai-draft-merge";
 import { defaultCourseDesign,evaluateCourseQuality } from "../src/lib/course-design";
 import { gradeInteractive,interactiveIssues,learnerInteractive,type InteractiveActivity } from "../src/lib/interactive-activities";
 import { ensureStructuredLearningActivities } from "../src/lib/structured-learning-activities";
@@ -24,4 +24,62 @@ test("Learner sequencing data does not expose the correct authoring array order"
   assert.equal(redacted.order,undefined);
   assert.deepEqual(activity.items.map(i=>i.id),["x","y"]);
   assert.equal(gradeInteractive(activity,{order:["x","y"]},100).mark,100);
+});
+
+test("Reapplying a saved AI proposal keeps one copy of each lesson and preserves approved work", () => {
+  const draft=proposal().draft;
+  const selected={overview:false,materials:true,activities:true,questions:true};
+  const current:StudioAiSnapshot={...draft,materials:[],activities:[],assessmentConfig:{...draft.assessmentConfig,questions:[]}};
+  const saved=mergeAiDraft(current,draft,selected);
+  const original=saved.materials[0];
+  original.accessibilityChecked=true;
+  original.plainText="The facilitator added a local teaching example.";
+  const activity={id:"kept-activity",kind:"inline" as const,materialId:original.id,sectionId:original.sectionId,
+    title:"Submit a reflection",instructions:"Explain how you checked your conclusion",required:true,passMark:70,attemptsAllowed:2};
+  saved.activities=[...saved.activities.filter(item=>item.materialId!==original.id),activity];
+  saved.assessmentConfig.questions[0].approved=true;
+  for(let attempt=0;attempt<4;attempt++) {
+    const repeated=mergeAiDraft(saved,draft,selected);
+    assert.deepEqual(repeated,saved);
+  }
+  const renamedId=structuredClone(draft);
+  const lesson=renamedId.materials[0];
+  const intendedSection=renamedId.design.sections.find(s=>s.id===lesson.sectionId)!;
+  const priorSectionId=intendedSection.id;
+  intendedSection.id="regenerated-section-id";
+  intendedSection.title=intendedSection.title.toUpperCase();
+  for(const material of renamedId.materials) if(material.sectionId===priorSectionId) material.sectionId=intendedSection.id;
+  lesson.title=`  ${lesson.title.toUpperCase()}  `;
+  assert.equal(matchingStudioLessons(saved,renamedId).get(lesson.id!)?.[0].id,original.id);
+  const result=mergeAiDraft(saved,renamedId,{...selected,activities:false});
+  assert.equal(result.materials.length,saved.materials.length);
+  assert.deepEqual(result.materials[0],original);
+});
+
+test("An explicit lesson update keeps its ID and linked evidence; repeated saved copies stay untouched", () => {
+  const draft=proposal().draft;
+  const lesson=draft.materials[0];
+  const previouslySaved={...lesson,id:"saved-lesson",readableHtml:"<p>Original teaching.</p>",inlineAssetKeys:["figure"],fileKey:"supporting-notes",accessibilityChecked:true};
+  const existingActivity={id:"saved-upload",kind:"inline" as const,materialId:previouslySaved.id,sectionId:lesson.sectionId,
+    title:"Upload worked example",instructions:"Upload your example",required:true,passMark:70,attemptsAllowed:3};
+  const current:StudioAiSnapshot={...draft,design:structuredClone(draft.design),materials:[previouslySaved],activities:[existingActivity]};
+  const fresh={...draft,materials:[{...lesson,readableHtml:"<p>Revised teaching with an example.</p>",plainText:"Revised teaching with an example.",developmentPending:false,alignmentConfirmed:true}]};
+  const changes={overview:false,materials:true,activities:true,questions:false};
+  const option={replaceLessons:{[lesson.id!]:previouslySaved.id}};
+  const revised=mergeAiDraft(current,fresh,changes,option);
+  assert.equal(revised.materials.length,1);
+  assert.equal(revised.materials[0].id,"saved-lesson");
+  assert.equal(revised.materials[0].plainText,"Revised teaching with an example.");
+  assert.deepEqual(revised.materials[0].inlineAssetKeys,["figure"]);
+  assert.equal(revised.materials[0].fileKey,"supporting-notes");
+  assert.equal(revised.materials[0].accessibilityChecked,false);
+  assert.deepEqual(revised.activities,[existingActivity]);
+  assert.deepEqual(mergeAiDraft(current,fresh,changes),current);
+  const duplicates={...current,materials:[previouslySaved,{...previouslySaved,id:"another-copy"}]};
+  assert.deepEqual(mergeAiDraft(duplicates,fresh,changes,option),duplicates);
+  const otherSection=draft.design.sections.find(section=>section.id!==lesson.sectionId)!;
+  const second={...fresh,materials:[{...fresh.materials[0],sectionId:otherSection.id}]};
+  const added=mergeAiDraft(current,second,{...changes,activities:false});
+  assert.equal(added.materials.length,2);
+  assert.equal(added.materials[1].sectionId,otherSection.id);
 });
