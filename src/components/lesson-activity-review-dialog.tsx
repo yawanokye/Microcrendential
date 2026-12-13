@@ -2,16 +2,17 @@
 
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { CourseMaterialRecord } from "@/lib/course-design";
+import type { CourseMaterialRecord, LearningOutcome } from "@/lib/course-design";
 import type { LessonActivityReviewItem } from "@/lib/lesson-activity-review";
 import type { StructuredLearningActivity } from "@/lib/structured-learning-activities";
 import { ExternalActivityAuthor } from "./external-activity-author";
 import { LessonAssessmentEditor } from "./lesson-assessment-editor";
 
-export function LessonActivityReviewDialog({ courseCode, item, availableLessons, onApply, onRelink, onRemove, onClose }: {
+export function LessonActivityReviewDialog({ courseCode, item, availableLessons, outcomes, onApply, onRelink, onRemove, onClose }: {
   courseCode: string;
   item: LessonActivityReviewItem;
   availableLessons: CourseMaterialRecord[];
+  outcomes: Pick<LearningOutcome, "id" | "statement">[];
   onApply: (activity: StructuredLearningActivity) => void;
   onRelink: (lesson: CourseMaterialRecord) => void;
   onRemove: () => void;
@@ -26,7 +27,7 @@ export function LessonActivityReviewDialog({ courseCode, item, availableLessons,
         <DialogTitle>{item.editor === "unlinked" ? "Review activity without a lesson" : item.editor === "connected" ? "Edit connected activity" : "Edit lesson assessment"}</DialogTitle>
         <DialogDescription>{item.activity.title || "Untitled activity"}{item.lesson && item.lesson.title !== item.activity.title ? ` · ${item.lesson.title}` : ""}</DialogDescription>
       </DialogHeader>
-      {item.editor === "assessment" ? <LessonAssessmentEditor lesson={item.lesson} existing={item.activity} onApply={onApply} onCancel={onClose} /> :
+      {item.editor === "assessment" ? <LessonAssessmentEditor courseCode={courseCode} lesson={item.lesson} outcomes={outcomes} existing={item.activity} onApply={onApply} onCancel={onClose} /> :
         <div className="ai-proposal-body">
           <p>{item.reasons.join(" ")}</p>
           {item.editor === "connected" ? <ExternalActivityAuthor startOpen courseCode={courseCode} lesson={item.lesson} existing={item.activity} onApply={onApply} /> : <>

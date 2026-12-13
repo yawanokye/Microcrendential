@@ -10,6 +10,7 @@ import { questionNeedsAi, type AssessmentQuestionRecord } from "@/lib/assessment
 import { isAiActivityBlock, prepareProposalMarking, proposedActivityMarkingIssue, proposedQuestionMarkingIssue } from "@/lib/marking-review";
 import { ActivityMarkingGuide, QuestionMarkingGuide } from "./staff-marking-guide";
 import { StudioEssayRubric } from "./studio-essay-rubric";
+import { LessonAssessmentEditor } from "./lesson-assessment-editor";
 import { teachingFocusLabels } from "@/lib/course-development";
 import { InteractivePlayer } from "./interactive-player";
 import { AiCourseAgent } from "./ai-course-agent";
@@ -106,6 +107,9 @@ export function AiCourseDesigner({currentDraft,hasSavedCourse=false,canSaveDraft
         {written&&<label>Learner response<select value={a.responseType||"long_text"} onChange={e=>updateActivity(a.id,{responseType:e.target.value as typeof a.responseType})}><option value="long_text">Written response</option><option value="file">Upload a document</option><option value="image">Upload an image</option></select></label>}
         <ActivityMarkingGuide activity={a} onRubricChange={written?rubric=>updateActivity(a.id,{rubric}):undefined}/>
         {a.interactive&&<ActivityApprovalPreview activity={a.interactive} maximum={a.maxMark??100}/>}
+        {a.interactive&&material&&<details><summary>Review or edit lesson questions</summary><LessonAssessmentEditor proposalReview existing={a} lesson={material}
+          courseCode={proposal.targetCourseCode||proposal.draft.code} outcomes={proposal.draft.design.outcomes}
+          onApply={updated=>updateActivity(a.id,updated)}/></details>}
         {written&&<StudioEssayRubric activity courseCode={proposal.targetCourseCode||proposal.draft.code} title={proposal.draft.title} prompt={a.instructions}
           points={a.maxMark??100} outcomes={proposal.draft.design.outcomes.filter(o=>material?.outcomeIds?.includes(o.id))}
           lesson={material?.plainText} onApply={rubric=>updateActivity(a.id,{rubric})}/>}
@@ -120,6 +124,11 @@ export function AiCourseDesigner({currentDraft,hasSavedCourse=false,canSaveDraft
       return <details key={id}><summary><input aria-label={`Select question ${id}`} type="checkbox" checked={questionIds.includes(id)}
         onChange={e=>setQuestionIds(ids=>e.target.checked?[...ids,id]:ids.filter(item=>item!==id))}/>{String(q.prompt)}{written&&proposedQuestionMarkingIssue(question)&&" · Rubric required"}</summary>
         <p>{question.type} · {Number(question.points)||1} marks</p>
+        <label>Question wording<textarea rows={2} maxLength={2000} value={question.prompt||""} onChange={e=>updateQuestion(id,"prompt",e.target.value)}/></label>
+        {question.type==="Multiple choice"&&question.options?.map((option,index)=><label key={index}>Answer option {index+1}<input value={option} maxLength={300} onChange={event=>{
+          const choices=[...question.options!]; choices[index]=event.target.value; updateQuestion(id,"options",choices);
+          if(question.correctAnswer===option)updateQuestion(id,"correctAnswer",event.target.value);
+        }}/></label>)}
         {question.type==="Multiple choice"?<label>Correct answer<select value={question.correctAnswer||""} onChange={e=>updateQuestion(id,"correctAnswer",e.target.value)}>
           <option value="">Correction required, choose answer</option>{question.options?.map(option=><option key={option}>{option}</option>)}</select></label>:
           <label>{written?"Model answer or expected evidence":"Correct answer"}<textarea value={question.correctAnswer||""} onChange={e=>updateQuestion(id,"correctAnswer",e.target.value)}/></label>}

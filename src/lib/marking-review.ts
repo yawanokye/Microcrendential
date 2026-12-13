@@ -14,6 +14,7 @@ export function proposedActivityMarkingIssue(activity: StructuredLearningActivit
 }
 
 export function proposedQuestionMarkingIssue(question: AssessmentQuestionRecord) {
+  if (!question.prompt?.trim()) return "Enter a question prompt.";
   if (questionNeedsAi(question)) return reviewedRubric(question.scheme) ? "" : "Add a marking rubric showing the criteria and marks for this response.";
   if (question.type === "Multiple choice") return question.correctAnswer && question.options?.includes(question.correctAnswer) ? "" : "Select the correct answer from the choices.";
   return "";

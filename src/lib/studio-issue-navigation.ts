@@ -20,7 +20,7 @@ const content: Record<string, StudioIssueAction> = {
   "Section placement": { stage: "content", selector: ".section-content-builder", label: "Fix block placement", material: "placement" },
   "Outcome coverage": { stage: "content", selector: ".section-content-builder", label: "Review lesson outcome links" },
   "Accessible content": { stage: "content", selector: ".structured-content-outline", label: "Review accessibility", material: "accessibility" },
-  "Learning activity grading": { stage: "content", selector: ".studio-tools", label: "Review activity settings" },
+  "Learning activity grading": { stage: "review", selector: "#studio-marking-review", label: "Review activities and assessments" },
   "AI teaching notes and alignment": { stage: "content", selector: ".studio-tools", label: "Develop or align lessons", material: "development" },
   "Existing component credentials": components,
   "Broader outcome coverage": { stage: "outcomes", selector: ".broader-outcome-matrix, .component-credential-grid", label: "Map component outcomes" },
