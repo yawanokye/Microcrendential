@@ -9,6 +9,7 @@ import { certificateTitle } from "@/lib/certificate-policy";
 import { fetchCourseCatalogue } from "@/lib/course-client";
 import { defaultCourseDesign, evaluateCourseQuality, type CourseDesign, type CourseMaterialRecord } from "@/lib/course-design";
 import type { StructuredLearningActivity } from "@/lib/structured-learning-activities";
+import { ActivityMarkingGuide, QuestionMarkingGuide } from "./staff-marking-guide";
 
 type Decision = {
   authorityName: string;
@@ -106,8 +107,7 @@ export function CourseSubmissionDetails({ course }: { course: CourseReviewRecord
       {activities.map((activity, index) => <details key={activity.id || index}><summary>{activity.title}</summary>
         <p>{activity.required ? "Required" : "Optional"} · {activity.passMark}% pass mark · {activity.attemptsAllowed} attempts</p>
         <p className="course-review-text">{activity.instructions}</p>
-        {activity.rubric && <p className="course-review-text"><b>Marking rubric:</b> {activity.rubric}</p>}
-        {activity.correctAnswer && <p><b>Answer:</b> {activity.correctAnswer}</p>}
+        <ActivityMarkingGuide activity={activity}/>
       </details>)}
     </section>
     <section><h3>Final assessment ({questions.length} approved)</h3>
@@ -117,7 +117,7 @@ export function CourseSubmissionDetails({ course }: { course: CourseReviewRecord
         {Boolean(question.options?.length) && <ul>{question.options?.map((option, i) => <li key={i}>{option}</li>)}</ul>}
         {question.correctAnswer && <p><b>Answer:</b> {question.correctAnswer}</p>}
         {Boolean(question.pairs?.length) && <ul>{question.pairs?.map((pair, i) => <li key={i}>{pair.left} → {pair.right}</li>)}</ul>}
-        {question.scheme && <p className="course-review-text"><b>Marking scheme:</b> {question.scheme}</p>}
+        <QuestionMarkingGuide question={question}/>
         {!!question.assessmentSources?.length && <p><b>Reviewed sources:</b> {question.assessmentSources.map(source => source.title).join("; ")}</p>}
       </details>)}
     </section>

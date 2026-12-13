@@ -8,9 +8,10 @@ import { publicCourseAiError } from "@/lib/course-ai-display";
 type Job = { status: string; error?: string; proposal?: { draft: { assessmentConfig: { questions: AssessmentQuestionRecord[] } } } };
 type Outcome = { id: string; statement: string };
 
-export function StudioEssayRubric({ courseCode, title, prompt, points, outcomes, lesson, onApply }: {
+export function StudioEssayRubric({ courseCode, title, prompt, points, outcomes, lesson, onApply, activity = false }: {
   courseCode: string; title: string; prompt: string; points: number; outcomes: Outcome[]; lesson?: string;
   onApply: (rubric: string, modelAnswer: string) => void;
+  activity?: boolean;
 }) {
   const [id, setId] = useState("");
   const [working, setWorking] = useState(false);
@@ -54,20 +55,20 @@ export function StudioEssayRubric({ courseCode, title, prompt, points, outcomes,
       setWorking(false); setError(publicCourseAiError(reason instanceof Error ? reason.message : null));
     }
   }
-  const ready = courseCode.trim() && title.trim() && prompt.trim().length >= 10 && points > 0 && outcomes.length > 0;
+  const ready = courseCode.trim() && title.trim() && prompt.trim().length >= 10 && Number.isInteger(points) && points >= 1 && points <= 100 && outcomes.length > 0;
   const current = requestPrompt === prompt.trim() && requestPoints === points;
   return <section className="studio-essay-rubric">
     <button type="button" className="secondary-action" disabled={!ready || working} onClick={() => void create()}>
-      <Sparkles /> {working ? "Drafting essay rubric…" : "Draft essay rubric with AI"}
+      <Sparkles /> {working ? "Drafting rubric…" : activity ? "Draft activity rubric with AI" : "Draft essay rubric with AI"}
     </button>
-    {!ready && <p>Add the essay prompt, points and linked outcomes to draft a rubric.</p>}
+    {!ready && <p>Enter the {activity ? "activity instructions" : "essay prompt"}, set 1 to 100 marks, and link a learning outcome to draft a rubric.</p>}
     {error && <p role="alert">{error}</p>}
-    {proposal && <div role="region" aria-label="Proposed essay rubric">
+    {proposal && <div role="region" aria-label={activity ? "Proposed activity rubric" : "Proposed essay rubric"}>
       <p>Review the criteria and confirm that their marks total {requestPoints} before using this rubric.</p>
       <p className="assessment-rubric-preview">{proposal.scheme}</p>
       {proposal.correctAnswer && <p><b>Expected evidence:</b> {proposal.correctAnswer}</p>}
-      <button type="button" className="secondary-action" disabled={!current} onClick={() => { onApply(proposal.scheme!, proposal.correctAnswer || ""); setProposal(undefined); }}>Apply rubric for question review</button>
-      {!current && <p>The essay changed. Draft a new rubric for the updated question.</p>}
+      <button type="button" className="secondary-action" disabled={!current} onClick={() => { onApply(proposal.scheme!, proposal.correctAnswer || ""); setProposal(undefined); }}>{activity ? "Use this activity rubric" : "Apply rubric for question review"}</button>
+      {!current && <p>The prompt or marks changed. Draft a rubric for the updated task.</p>}
     </div>}
   </section>;
 }

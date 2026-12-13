@@ -1396,6 +1396,15 @@
 .ai-proposal-actions>div { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:9px; }
 .ai-proposal-actions button:last-child { background:#176857; border-color:#176857; color:#fff; }
 .ai-proposal-actions button:disabled { opacity:.6; cursor:not-allowed; }
+.staff-marking-guide { margin:10px 0; padding:12px; border:1px solid #d2e4e5; border-radius:8px; background:#f6faf9; overflow-wrap:anywhere; }
+.staff-marking-guide .staff-marking-text { white-space:pre-wrap; }
+.staff-marking-guide ol,.staff-marking-guide ul { margin:8px 0; padding-left:22px; }
+.staff-marking-guide li { margin:6px 0; }
+.staff-marking-guide label { display:grid; gap:5px; }
+.staff-marking-guide textarea { width:100%; min-height:84px; padding:8px; border:1px solid #a8bdc6; border-radius:6px; }
+.studio-marking-review section { margin:12px 0; }
+.studio-marking-review details { padding:8px 0; border-bottom:1px solid #dbe6e9; }
+.studio-marking-review summary { cursor:pointer; font-weight:700; overflow-wrap:anywhere; }
 .ai-review-navigation { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .ai-review-navigation button { min-height:40px; padding:8px 11px; border:1px solid #8cb9ab; border-radius:7px; background:#fff; color:#174b40; font-weight:650; cursor:pointer; }
 .ai-proposal-actions>.ai-proposal-guidance { display:grid; justify-content:start; gap:7px; flex:1 1 300px; }
