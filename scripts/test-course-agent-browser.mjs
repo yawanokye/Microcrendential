@@ -304,7 +304,7 @@ try {
   await page.setViewportSize({width:1280,height:900});await page.reload();await workspace.getByRole('button',{name:/Saved courses/}).click();
   await page.locator('.course-portfolio article').filter({hasText:gradingCourseCode}).getByRole('button',{name:'Review and continue'}).click();
   await page.getByLabel('Jump to any stage').selectOption('content');
-  assert.equal(await page.locator('.studio-tools').getByLabel('Lesson',{exact:true}).inputValue(),'guide-ready');
+  assert.equal(await page.locator('.studio-tools').getByRole('combobox').first().inputValue(),'guide-ready');
   const guideActivity=page.locator('.studio-guide-pending article').filter({hasText:'Learning activity grading'});
   await guideActivity.getByText('Give constructive feedback',{exact:true}).waitFor();
   await guideActivity.getByText(/4\/5 added/).waitFor();
@@ -312,7 +312,11 @@ try {
   const gradingDialog=page.getByRole('dialog').filter({hasText:'Edit lesson assessment'});
   await gradingDialog.getByText('Assessment for Give constructive feedback',{exact:true}).waitFor();
   await page.setViewportSize({width:390,height:844});
-  assert.ok(await gradingDialog.getByRole('button',{name:'Apply assessment to lesson'}).evaluate(button=>{const box=button.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight&&box.right<=innerWidth;}),'The apply button stays visible on a phone');
+  await page.waitForFunction(()=>{
+    const button=document.querySelector('.lesson-activity-review-dialog .ai-proposal-actions button:last-child');
+    const box=button?.getBoundingClientRect();
+    return box&&box.top>=0&&box.bottom<=innerHeight&&box.right<=innerWidth;
+  });
   await page.setViewportSize({width:1280,height:900});
   assert.equal(await gradingDialog.getByLabel('Question 1 prompt').inputValue(),'Which response improves feedback in example 1?');
   assert.equal(await gradingDialog.getByRole('button',{name:'Apply assessment to lesson'}).isEnabled(),false);
