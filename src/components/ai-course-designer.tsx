@@ -3,6 +3,7 @@ import { useCallback,useEffect,useRef,useState } from "react";
 import { toast } from "sonner";
 import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from "@/components/ui/dialog";
 import type { CourseAiProposal } from "@/lib/course-ai";
+import { linkActivityToLesson } from "@/lib/activity-lesson-links";
 import { hasExistingStudioWork, matchingStudioLessons, type AiChangeSelection, type StudioAiSnapshot } from "@/lib/ai-draft-merge";
 import { interactiveIssues,learnerInteractive,gradeInteractive } from "@/lib/interactive-activities";
 import { MIN_LESSON_QUESTIONS } from "@/lib/learner-progression-policy";
@@ -73,13 +74,54 @@ export function AiCourseDesigner({currentDraft,hasSavedCourse=false,canSaveDraft
     } catch(e) {setBusy(false);setError(publicCourseAiError(e instanceof Error?e.message:null,'The redesign could not start.'));}
   };
   const develop=async()=>{if(!proposal)return;const outlineJob=selectedJob;requestEpoch.current++;setSelectedJob('');setBusy(true);try{const r=await fetch('/api/course-ai/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:outlineJob,action:'develop',resourceOptions,approvedOutline:JSON.stringify({title:proposal.draft.title,description:proposal.draft.description,discipline:proposal.draft.discipline,design:proposal.draft.design})})});const d=await r.json();if(!r.ok)throw new Error(d.error);setProposal(null);setSelectedJob(d.job.id);onJourney({phase:'lessons',jobId:d.job.id,mode:proposal.mode,outlineApproved:true,title:proposal.draft.title});}catch(e){setSelectedJob(outlineJob);setBusy(false);toast.error(publicCourseAiError(e instanceof Error?e.message:null,'Lessons could not start.'));}};
-  const approve=async(saveAfterApply=false)=>{if(!proposal||applying||markingIssue)return;setApplying(true);try{if(proposal.mode==='improve'&&proposal.targetCourseCode){assertRedesignTarget(proposal.targetCourseCode,String(currentDraft.code||''));if(!canSaveDraft)throw new Error('Open an editable draft or controlled revision before applying this redesign.');}const draft=structuredClone(proposal.draft);const sectionTitles=new Map(draft.design.sections.map(s=>[s.id,s.title]));draft.materials=draft.materials.filter(m=>materialIds.includes(m.id!)).map(m=>({...m,source:courseAuthorSource(m.source),sectionTitle:sectionTitles.get(m.sectionId||"")||m.sectionTitle,alignmentConfirmed:true}));draft.activities=draft.activities.filter(a=>activityIds.includes(a.id)&&draft.materials.some(m=>m.id===a.materialId)).map(a=>({...a,sectionTitle:sectionTitles.get(a.sectionId||"")||a.sectionTitle}));draft.assessmentConfig.questions=selection.questions?draft.assessmentConfig.questions.filter(q=>questionIds.includes(String(q.id))):[];if(!selection.activities)draft.activities=[];draft.materials=draft.materials.filter(m=>!isAiActivityBlock(m)||draft.activities.some(a=>a.materialId===m.id));if(!selection.materials)draft.materials=draft.materials.filter(m=>draft.activities.some(a=>a.materialId===m.id));if(!selection.overview&&proposal.mode!=='improve'){draft.title=String(currentDraft.title||draft.title);draft.description=String(currentDraft.description||draft.description);draft.discipline=String(currentDraft.discipline||draft.discipline);}const saved=await onApprove(draft,{provider:proposal.provider,model:proposal.model,suggestions:proposal.sectionSuggestions,mode:proposal.mode,selection,jobId:selectedJob,targetCourseCode:proposal.targetCourseCode,replaceLessons},saveAfterApply);setProposal(null);if(saveAfterApply&&!saved)toast.warning('Changes were applied but not saved. Select Save draft in Course Studio.');else if(!saveAfterApply)toast.success('Selected changes applied. Review the course before saving.');}catch(e){toast.error(publicCourseAiError(e instanceof Error?e.message:null,'The changes could not be applied.'));}finally{setApplying(false);}};
+  const approve = async (saveAfterApply = false) => {
+    if (!proposal || applying || markingIssue) return;
+    setApplying(true);
+    try {
+      if (proposal.mode === "improve" && proposal.targetCourseCode) {
+        assertRedesignTarget(proposal.targetCourseCode, String(currentDraft.code || ""));
+        if (!canSaveDraft) throw new Error("Open an editable draft or controlled revision before applying this redesign.");
+      }
+      const draft = structuredClone(proposal.draft);
+      const sectionTitles = new Map(draft.design.sections.map(section => [section.id, section.title]));
+      draft.materials = draft.materials.filter(material => material.id && materialIds.includes(material.id)).map(material => ({
+        ...material, source: courseAuthorSource(material.source), sectionTitle: sectionTitles.get(material.sectionId || "") ?? material.sectionTitle,
+        alignmentConfirmed: true,
+      }));
+      const selectedLessons = new Map(draft.materials.map(material => [material.id, material]));
+      draft.activities = selection.activities ? draft.activities.flatMap(activity => {
+        const lesson = selectedLessons.get(activity.materialId);
+        return activityIds.includes(activity.id) && lesson ? [linkActivityToLesson(activity, lesson)] : [];
+      }) : [];
+      draft.assessmentConfig.questions = selection.questions ? draft.assessmentConfig.questions.filter(question => questionIds.includes(String(question.id))) : [];
+      const linkedLessons = new Set(draft.activities.map(activity => activity.materialId));
+      draft.materials = draft.materials.filter(material => selection.materials && !isAiActivityBlock(material) || linkedLessons.has(material.id));
+      if (!selection.overview && proposal.mode !== "improve") {
+        draft.title = String(currentDraft.title || draft.title);
+        draft.description = String(currentDraft.description || draft.description);
+        draft.discipline = String(currentDraft.discipline || draft.discipline);
+      }
+      const saved = await onApprove(draft, {
+        provider:proposal.provider,model:proposal.model,suggestions:proposal.sectionSuggestions,mode:proposal.mode,selection,jobId:selectedJob,targetCourseCode:proposal.targetCourseCode,replaceLessons,
+      }, saveAfterApply);
+      setProposal(null);
+      if (saveAfterApply && !saved) toast.warning("Changes were applied but not saved. Select Save draft in Course Studio.");
+      else if (!saveAfterApply) toast.success("Selected changes applied. Review the course before saving.");
+    } catch (error) {
+      toast.error(publicCourseAiError(error instanceof Error ? error.message : null, "The changes could not be applied."));
+    } finally {
+      setApplying(false);
+    }
+  };
   const addSuggestedResource=(sectionId:string,resource:LibraryResource)=>{if(!proposal)return;const section=proposal.draft.design.sections.find(s=>s.id===sectionId);if(!section)return;const lesson=proposal.draft.materials.find(m=>m.sectionId===sectionId&&m.kind==="Read");const existing=proposal.draft.materials.find(m=>m.sectionId===sectionId&&m.externalUrl===resource.url);if(existing?.id){setMaterialIds(ids=>ids.includes(existing.id!)?ids:[...ids,existing.id!]);setSelection(current=>({...current,materials:true}));return;}const material=suggestedResourceMaterial(resource,section,lesson?.outcomeIds||[]);if(!material?.id)return;setProposal(current=>current?{...current,draft:{...current.draft,materials:[...current.draft.materials,material]}}:current);setMaterialIds(ids=>[...ids,material.id!]);setSelection(current=>({...current,materials:true}));setMappingsConfirmed(false);toast.success("Resource added to the review. Check its outcome links and save the course.");};
   const updateQuestion=(id:string,key:string,value:unknown)=>setProposal(p=>p?{...p,draft:{...p.draft,assessmentConfig:{...p.draft.assessmentConfig,questions:p.draft.assessmentConfig.questions.map(q=>String(q.id)===id?{...q,[key]:value}:q)}}}:p);
   const updateActivity=(id:string,change:Partial<CourseAiProposal["draft"]["activities"][number]>)=>setProposal(p=>p?{...p,draft:{...p.draft,activities:p.draft.activities.map(activity=>activity.id===id?{...activity,...change}:activity)}}:p);
-  const invalidActivity=selection.activities ? proposal?.draft.activities.find(a=>activityIds.includes(a.id)&&materialIds.includes(a.materialId||"")&&proposedActivityMarkingIssue(a)) : undefined;
+  const chosenActivities = selection.activities ? proposal?.draft.activities.filter(activity => activityIds.includes(activity.id)) ?? [] : [];
+  const missingActivityLesson = chosenActivities.find(activity => !activity.materialId || !proposal?.draft.materials.some(material => material.id === activity.materialId));
+  const invalidActivity = chosenActivities.find(activity => materialIds.includes(activity.materialId || "") && proposedActivityMarkingIssue(activity));
   const invalidQuestion=selection.questions ? proposal?.draft.assessmentConfig.questions.find(q=>questionIds.includes(String(q.id))&&proposedQuestionMarkingIssue(q as unknown as AssessmentQuestionRecord)) : undefined;
-  const markingIssue=invalidActivity ? `${invalidActivity.title}: ${proposedActivityMarkingIssue(invalidActivity)} Edit or deselect the activity.`
+  const markingIssue = missingActivityLesson ? `${missingActivityLesson.title}: choose its lesson or deselect this activity.`
+    : invalidActivity ? `${invalidActivity.title}: ${proposedActivityMarkingIssue(invalidActivity)} Edit or deselect the activity.`
     : invalidQuestion ? `${proposedQuestionMarkingIssue(invalidQuestion as unknown as AssessmentQuestionRecord)} Edit or deselect the question.` : "";
   const goToReview=(id:string)=>{const target=document.getElementById(id);target?.scrollIntoView({behavior:"smooth",block:"start"});target?.focus({preventScroll:true});};
   const outline=proposal?.stage==='outline';
@@ -96,18 +138,35 @@ export function AiCourseDesigner({currentDraft,hasSavedCourse=false,canSaveDraft
           {matches[0].id&&!m.developmentPending&&Boolean(m.readableHtml?.trim()||m.plainText?.trim())&&<option value={matches[0].id}>Replace the existing lesson text</option>}
         </select></label></>:<p>{matches.length} lessons already have this title in the section. They will be kept. Compare their previews in Build Content before choosing which ones to remove.</p>}
     </div>}{m.developmentPending&&<p role="status">This lesson needs more development before submission.</p>}<article className="readable-course-document" dangerouslySetInnerHTML={{__html:m.readableHtml||''}}/>{m.externalUrl&&<p><a href={m.externalUrl} target="_blank" rel="noopener noreferrer">Open suggested resource for review</a> · {m.license}</p>}<p>Suggested alignment: {m.alignmentReason||'No evidence-based link supplied. Choose the appropriate outcomes.'}</p><fieldset><legend>Outcome links</legend>{proposal.draft.design.outcomes.map(o=><label key={o.id}><input type="checkbox" checked={m.outcomeIds?.includes(o.id)||false} onChange={e=>{setMappingsConfirmed(false);setProposal({...proposal,draft:{...proposal.draft,materials:proposal.draft.materials.map(x=>x.id===m.id?{...x,outcomeIds:e.target.checked?[...(x.outcomeIds||[]),o.id]:(x.outcomeIds||[]).filter(id=>id!==o.id)}:x)}});}}/>{o.statement}</label>)}</fieldset>{m.sourceExcerpt&&<blockquote>Verified source excerpt{m.sourceReferences?.length?` · ${m.sourceReferences.map(r=>r.label).join(", ")}`:""}: {m.sourceExcerpt}</blockquote>}</details>;})}<AiSuggestedResources key={selectedJob} suggestions={proposal.sectionSuggestions} includedUrls={proposal.draft.materials.filter(m=>materialIds.includes(m.id!)&&m.externalUrl).map(m=>`${m.sectionId}:${m.externalUrl}`)} onAdd={addSuggestedResource}/><h4 id="ai-review-activities" tabIndex={-1}>Activities and marking guides ({proposal.draft.activities.length})</h4>
-    <p>Open each activity to see its answer key or edit its marking rubric before applying.</p>
+    <p>Each activity shows its proposed lesson. Open an activity to change the lesson, check its answers or edit its marking rubric.</p>
     {proposal.draft.activities.map(a=>{
       const material=proposal.draft.materials.find(m=>m.id===a.materialId);
       const issue=proposedActivityMarkingIssue(a);
+      const lessonChoices = proposal.draft.materials.filter(m => m.id && (m.id === a.materialId
+        || (["Read", "Watch", "Activity"].includes(m.kind) && !proposal.draft.activities.some(other => other.id !== a.id && other.materialId === m.id))));
+      const existingLesson = material?.id ? lessonMatches.get(material.id)?.[0] : undefined;
+      const hasExistingActivity = existingLesson && current.activities?.some(activity => activity.kind === "inline" && activity.materialId === existingLesson.id);
       const written=!a.interactive&&!a.lti&&a.gradingMode!=="rule";
       return <details key={a.id}><summary><input type="checkbox" aria-label={`Select ${a.title}`} checked={activityIds.includes(a.id)}
-        onChange={e=>setActivityIds(ids=>e.target.checked?[...ids,a.id]:ids.filter(id=>id!==a.id))}/>{a.title}{issue&&" · Marking needs attention"}</summary>
-        <p>{a.instructions} · {material?.title || a.sectionTitle} · Pass {a.passMark}%</p>
+        onChange={e=>setActivityIds(ids=>e.target.checked?[...ids,a.id]:ids.filter(id=>id!==a.id))}/>{a.title} <span className="review-assessment-status">{material ? `Lesson: ${material.title}` : "Lesson needed"}</span>{issue&&" · Marking needs attention"}</summary>
+        <label>Linked lesson<select aria-label={`Lesson for ${a.title}`} value={material?.id ?? ""} onChange={event => {
+          const lesson = lessonChoices.find(m => m.id === event.target.value);
+          if (!lesson?.id) return;
+          const id = lesson.id;
+          setMaterialIds(ids => ids.includes(id) ? ids : [...ids,id]);
+          setMappingsConfirmed(false);
+          updateActivity(a.id, linkActivityToLesson(a, lesson));
+        }}>
+          {!material && <option value="" disabled>Choose a lesson</option>}
+          {lessonChoices.map(m => <option key={m.id} value={m.id}>{m.sectionTitle && m.sectionTitle !== m.title ? `${m.sectionTitle}: ` : ""}{m.title}</option>)}
+        </select></label>
+        {material?.id && !materialIds.includes(material.id) && <p>This activity will be left out because its lesson wasn’t selected.</p>}
+        {hasExistingActivity && <p>The saved activity for this lesson will stay in place.</p>}
+        <p>{a.instructions} · Pass {a.passMark}%</p>
         {written&&<label>Learner response<select value={a.responseType||"long_text"} onChange={e=>updateActivity(a.id,{responseType:e.target.value as typeof a.responseType})}><option value="long_text">Written response</option><option value="file">Upload a document</option><option value="image">Upload an image</option></select></label>}
         <ActivityMarkingGuide activity={a} onRubricChange={written?rubric=>updateActivity(a.id,{rubric}):undefined}/>
         {a.interactive&&<ActivityApprovalPreview activity={a.interactive} maximum={a.maxMark??100}/>}
-        {a.interactive&&material&&<details><summary>Review or edit lesson questions</summary><LessonAssessmentEditor proposalReview existing={a} lesson={material}
+        {a.interactive&&material&&<details><summary>Review or edit lesson questions</summary><LessonAssessmentEditor key={material.id} proposalReview existing={a} lesson={material}
           courseCode={proposal.targetCourseCode||proposal.draft.code} outcomes={proposal.draft.design.outcomes}
           onApply={updated=>updateActivity(a.id,updated)}/></details>}
         {written&&<StudioEssayRubric activity courseCode={proposal.targetCourseCode||proposal.draft.code} title={proposal.draft.title} prompt={a.instructions}

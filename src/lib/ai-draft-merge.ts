@@ -1,4 +1,5 @@
 import { courseAuthorSource } from "./course-ai-display";
+import { linkActivityToLesson } from "./activity-lesson-links";
 import type { WholeCourseAssessment } from "./whole-course-assessment";
 import type { CourseAiProposal } from "./course-ai";
 import { courseDesignForPurpose, type CourseDesign, type CourseMaterialRecord } from "./course-design";
@@ -124,9 +125,11 @@ export function mergeAiDraft(current: StudioAiSnapshot, proposal: CourseAiPropos
   if (select.activities) {
     for (const activity of proposal.activities) {
       const materialId = activity.materialId ? materialMap.get(activity.materialId) : undefined;
-      if (activity.materialId && !materialId) continue;
+      const lesson = materialId ? result.materials.find(material => material.id === materialId) : undefined;
+      if ((activity.kind === "inline" || activity.materialId) && !lesson) continue;
       if (materialId && result.activities.some(a => a.kind === "inline" && a.materialId === materialId)) continue;
-      result.activities.push({ ...activity, id: `${prefix}${activity.id}`, materialId, sectionId: sectionMap.get(activity.sectionId!) });
+      const linked = lesson ? linkActivityToLesson(activity, lesson) : { ...activity, sectionId: sectionMap.get(activity.sectionId!) };
+      result.activities.push({ ...linked, id: `${prefix}${activity.id}` });
     }
   }
   if (select.questions) {

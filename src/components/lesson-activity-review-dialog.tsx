@@ -8,17 +8,18 @@ import type { StructuredLearningActivity } from "@/lib/structured-learning-activ
 import { ExternalActivityAuthor } from "./external-activity-author";
 import { LessonAssessmentEditor } from "./lesson-assessment-editor";
 
-export function LessonActivityReviewDialog({ courseCode, item, availableLessons, outcomes, onApply, onRelink, onRemove, onClose }: {
+export function LessonActivityReviewDialog({ courseCode, item, availableLessons, suggestedLessonId, outcomes, onApply, onRelink, onRemove, onClose }: {
   courseCode: string;
   item: LessonActivityReviewItem;
   availableLessons: CourseMaterialRecord[];
+  suggestedLessonId?: string;
   outcomes: Pick<LearningOutcome, "id" | "statement">[];
   onApply: (activity: StructuredLearningActivity) => void;
   onRelink: (lesson: CourseMaterialRecord) => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
-  const [targetId, setTargetId] = useState("");
+  const [targetId, setTargetId] = useState(suggestedLessonId ?? "");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const target = availableLessons.find(lesson => lesson.id === targetId);
   return <Dialog open onOpenChange={open => !open && onClose()}>
@@ -29,7 +30,7 @@ export function LessonActivityReviewDialog({ courseCode, item, availableLessons,
       </DialogHeader>
       {item.editor === "assessment" ? <LessonAssessmentEditor courseCode={courseCode} lesson={item.lesson} outcomes={outcomes} existing={item.activity} onApply={onApply} onCancel={onClose} /> :
         <div className="ai-proposal-body">
-          <p>{item.reasons.join(" ")}</p>
+          <p>{suggestedLessonId ? "Check the suggested lesson below, or choose a different one." : item.reasons.join(" ")}</p>
           {item.editor === "connected" ? <ExternalActivityAuthor startOpen courseCode={courseCode} lesson={item.lesson} existing={item.activity} onApply={onApply} /> : <>
             <label>Link to a lesson<select value={targetId} onChange={event => setTargetId(event.target.value)}>
               <option value="">Choose a learning block</option>

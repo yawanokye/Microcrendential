@@ -39,6 +39,7 @@ import { LearningLabPlayer } from "@/components/learning-lab-player";
 import { labSubmissionIssues } from "@/lib/learning-labs";
 import { LessonStudioTools } from "@/components/lesson-studio-tools";
 import { LessonActivityReviewDialog } from "@/components/lesson-activity-review-dialog";
+import { linkActivityToLesson, suggestActivityLessonLinks } from "@/lib/activity-lesson-links";
 import { lessonActivityReviewItems, type LessonActivityReviewItem } from "@/lib/lesson-activity-review";
 import { ExternalActivityPlayer } from "@/components/external-activity-player";
 import { AiAuthoringAdministration } from "@/components/ai-authoring-administration";
@@ -2842,6 +2843,28 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
 
   const firstIssue = currentStudioStep.checks.find(check => !check.passed);
   const editableDraft = draftStatus !== "pending_review" && (draftStatus !== "active" || Boolean(revisionId));
+  const reviewActivities = step === "review" ? applyRequiredActivityPolicy(materials, courseActivities) : courseActivities;
+  const lessonLinkSuggestions = step === "review" && editableDraft ? suggestActivityLessonLinks(materials, reviewActivities, design.sections) : [];
+  const applyActivityLessonLinks = (links: { activityId: string; lesson: Material }[]) => {
+    if (!editableDraft) return;
+    const occupied = new Set(reviewActivities.filter(activity => activity.kind === "inline").map(activity => activity.materialId));
+    const updates = new Map<string, Material>();
+    for (const { activityId, lesson } of links) {
+      const target = lesson.id && materials.find(material => material.id === lesson.id);
+      const unlinked = lessonActivityIssues.some(item => item.activity.id === activityId && !item.lesson);
+      if (!target || !unlinked || updates.has(activityId) || occupied.has(target.id)) continue;
+      updates.set(activityId, target);
+      occupied.add(target.id);
+    }
+    if (!updates.size) { toast.info("That lesson is no longer available. Review the remaining choices."); return; }
+    rememberStudio();
+    setCourseActivities(items => items.map(activity => {
+      const lesson = updates.get(activity.id);
+      return lesson ? linkActivityToLesson(activity, lesson) : activity;
+    }));
+    setActivityReview(null);
+    toast.success(updates.size === 1 ? "Lesson link applied" : `${updates.size} lesson links applied`, { description: "Select Save draft to keep your changes." });
+  };
   const awardLabel = certificateAwardOptions.find(option => option.value === design.certificate.awardType)?.label || "Course certificate";
   const purposeLabel = design.authoringPurpose === "workplace" ? "Workplace training" : design.authoringPurpose === "cpd" ? "CPD course" : "Course";
 
@@ -3153,8 +3176,9 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
           <div><button type="button" className="secondary-action" onClick={() => showStudioStage("assessment")}>Review final assessment</button><button type="button" className="secondary-action" onClick={() => { setStep("details"); setIssueDestination(studioIssueAction("review", "Certificate", "certificate")); }}>Review award settings</button></div>
         </section>
         <CourseDevelopmentReview design={design} materials={materials} activities={courseActivities} questions={questions} checks={quality.checks} onNavigate={setStep} />
-        {!isBroaderCredential && <StudioMarkingReview key={courseCode} courseCode={courseCode} outcomes={design.outcomes} activities={applyRequiredActivityPolicy(materials,courseActivities)} activityIssues={lessonActivityIssues} questions={questions}
+        {!isBroaderCredential && <StudioMarkingReview key={courseCode} courseCode={courseCode} outcomes={design.outcomes} activities={reviewActivities} materials={materials} activityIssues={lessonActivityIssues} lessonSuggestions={lessonLinkSuggestions} questions={questions}
           onActivity={editableDraft?openSavedActivityMarking:undefined} onQuestion={editableDraft?openQuestionPreview:undefined}
+          onUseLessonLinks={editableDraft?applyActivityLessonLinks:undefined}
           onUseDrafts={editableDraft?drafts=>{
             rememberStudio();
             setCourseActivities(items=>items.map(activity=>drafts.find(draft=>draft.id===activity.id)??activity));
@@ -3223,12 +3247,10 @@ function FacilitatorStudio({ email, query, setQuery }: { email: string; query: s
     {accessibilityReview && <AccessibilityReviewDialog key={`${accessibilityReview.index}:${accessibilityReview.material.id || "block"}`} item={accessibilityReview} onClose={()=>setAccessibilityReview(null)} onSave={saveAccessibilityReview} />}
 
     {activityReview && <LessonActivityReviewDialog key={activityReview.activity.id} item={activityReview} courseCode={courseCode} outcomes={design.outcomes}
-      availableLessons={materials.filter(lesson => lesson.id && !courseActivities.some(activity => activity.kind === "inline" && activity.materialId === lesson.id))}
+      availableLessons={materials.filter(lesson => lesson.id && !reviewActivities.some(activity => activity.kind === "inline" && activity.materialId === lesson.id))}
+      suggestedLessonId={lessonLinkSuggestions.find(suggestion => suggestion.activityId === activityReview.activity.id)?.lesson.id}
       onApply={applyLessonActivity} onClose={() => setActivityReview(null)}
-      onRelink={lesson => {
-        applyLessonActivity({ ...activityReview.activity, materialId: lesson.id, sectionId: lesson.sectionId, sectionTitle: lesson.sectionTitle });
-        toast.success("Activity linked. Review its grading and save the draft.");
-      }}
+      onRelink={lesson => applyActivityLessonLinks([{ activityId: activityReview.activity.id, lesson }])}
       onRemove={() => {
         const activityId = activityReview.activity.id;
         rememberStudio(); setCourseActivities(items => items.filter(activity => activity.id !== activityId)); setActivityReview(null);

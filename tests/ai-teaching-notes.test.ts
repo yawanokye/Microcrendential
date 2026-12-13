@@ -19,7 +19,9 @@ test("generated teaching notes include the explanation and worked example before
   assert.match(reading.readableHtml || "", /Worked example/);
   assert.match(reading.plainText || "", /A learning outcome identifies/);
   assert.doesNotMatch(reading.plainText || "", /Draft your own lesson plan/);
-  assert.match(result.draft.materials[1].plainText || "", /Draft your own lesson plan/);
+  const practice = result.draft.activities.find(activity => activity.materialId === reading.id);
+  assert.equal(practice?.instructions, "Draft your own lesson plan.");
+  assert.equal(result.draft.materials.length, 1);
 });
 
 test("activity-only and incomplete explanations remain drafts needing development", () => {
