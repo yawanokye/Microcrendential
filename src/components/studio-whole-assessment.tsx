@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { QuestionMarkingGuide } from "./staff-marking-guide";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { publicCourseAiError } from "@/lib/course-ai-display";
 import type { AssessmentQuestionRecord } from "@/lib/assessment-policy";
@@ -119,7 +120,7 @@ export function StudioWholeAssessment({ courseCode, revisionId, initialCount, on
             {!!question.options?.length && <p><b>Choices:</b> {question.options.join(" · ")}</p>}
             {!!question.pairs?.length && <ul>{question.pairs.map((pair, i) => <li key={i}>{pair.left} → {pair.right}</li>)}</ul>}
             {question.correctAnswer && <p><b>Answer or model points:</b> {question.correctAnswer}</p>}
-            {question.scheme && <p><b>Marking guidance:</b> {question.scheme}</p>}
+            <QuestionMarkingGuide question={question}/>
             {question.videoTranscript && <p><b>Clip:</b> {question.videoStart}–{question.videoEnd} seconds. {question.videoTranscript}</p>}
           </details>)}
         </section>}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { QuestionMarkingGuide } from "./staff-marking-guide";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { aiAssessmentFormats, assessmentPromptKey, MAX_AI_ASSESSMENT_QUESTIONS, type AiAssessmentFormat } from "@/lib/assessment-question-ai";
 import { MAX_ASSESSMENT_BANK_SIZE, type AssessmentQuestionRecord } from "@/lib/assessment-policy";
@@ -114,7 +115,7 @@ export function StudioAssessmentAi({ courseCode, title, outcomes, materials, que
                 <span><small>{question.type} · {question.points ?? 1} marks{duplicate ? " · already in the bank" : ""}</small><b>{question.prompt}</b></span></label>
               <p><b>Answer or key points:</b> {question.correctAnswer || "Check the answer in the question editor."}</p>
               {!!question.options?.length && <p><b>Options:</b> {question.options.join(" · ")}</p>}
-              {question.scheme && <p><b>Marking guidance:</b> {question.scheme}</p>}
+              <QuestionMarkingGuide question={question}/>
               {!question.outcomeIds?.length && <p>Assign an outcome to question {index + 1} before approval.</p>}
             </article>;
           })}

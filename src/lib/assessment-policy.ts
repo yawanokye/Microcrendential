@@ -1,6 +1,7 @@
 import { FINAL_ASSESSMENT_PASS_MARK, REQUIRED_ACTIVITY_POLICY } from "./learner-progression-policy";
 import { WHOLE_ASSESSMENT_MIN, WHOLE_ASSESSMENT_MAX, type WholeCourseAssessment, type AssessmentSourceRef } from "./whole-course-assessment";
 import { assessmentVideo } from "./assessment-video";
+import { reviewedRubric } from "./rubric-text";
 
 export type AssessmentPair = { left: string; right: string; image?: string };
 export type AssessmentGradingMode = "rule" | "ai_auto" | "ai_luna" | "ai_terra";
@@ -211,7 +212,7 @@ export function validateAssessmentForPublication(config: AssessmentConfigRecord,
       if (!options.includes(q.correctAnswer ?? "")) issues.push(`${label} must have a correct answer that matches one of its options.`);
     }
     if (questionNeedsAi(q)) {
-      if (!q.scheme?.trim() || q.scheme.trim().length < 20) issues.push(`${label} needs a reviewed marking rubric for the written response.`);
+      if (!reviewedRubric(q.scheme)) issues.push(`${label} needs a reviewed marking rubric for the written response.`);
     } else if (["matching", "drag and drop", "picture matching"].includes(normalizedType(q.type))) {
       if (!q.pairs?.length || q.pairs.some((p) => !p.left.trim() || !p.right.trim())) issues.push(`${label} needs complete matching pairs.`);
     } else if (!q.correctAnswer?.trim()) issues.push(`${label} needs a correct answer.`);
