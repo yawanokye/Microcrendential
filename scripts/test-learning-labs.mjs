@@ -44,8 +44,12 @@ try {
   let data = await api('owner', '/api/courses?code=E2E-LAB-DRAFT'); assert.equal(data.data.courses[0].activities[0].lab.reviewed, true); assert.equal(data.data.courses[0].activities[0].required, true); assert.equal(data.data.courses[0].activities[0].gradingMode, 'facilitator');
   passed('Applied labs save with reviewed settings and required completion, and their changes support Undo');
   await author.getByLabel('Lab title', { exact: true }).fill('Revised lab title needs a new test'); assert.equal(await author.getByRole('button', { name: 'Apply working lab to lesson', exact: true }).isEnabled(), false);
-  await page.getByLabel('Jump to any stage').selectOption('review'); await page.getByRole('heading', { name: 'Development review and outcome evidence', exact: true }).waitFor(); assert.ok(await page.getByText('No approved, previewed question or required lesson activity', { exact: false }).count() >= 1);
-  passed('Editing tested settings requires another preview and outcome review highlights missing assessed evidence');
+  await page.getByLabel('Jump to any stage').selectOption('review');
+  const outcomeTable = page.getByRole('table', { name: 'Outcome coverage in the current draft' });
+  await outcomeTable.getByRole('columnheader', { name: 'Required activities' }).waitFor();
+  const activityCounts = await outcomeTable.locator('tbody td:last-child').allTextContents();
+  assert.ok(activityCounts.some(count => Number(count) > 0), 'The required lab supplies evidence for its linked outcome');
+  passed('Changed lab settings need another preview, and the saved lab counts as required outcome evidence');
   const learner = await context('learner', { width: 390, height: 844 }), lp = await learner.newPage(); lp.on('pageerror', e => errors.push(e.message));
   data = await api('learner', '/api/courses?code=E2E-LABS'); assert.equal(data.data.courses[0].activities.filter(a => a.lab).length, 5);
   const invalid = new FormData(); invalid.append('courseCode', 'E2E-LABS'); invalid.append('activityId', 'working-coding'); invalid.append('responseText', JSON.stringify({ version: 1, kind: 'coding', mark: 100, passed: true })); data = await api('learner', '/api/learning-activity-submissions', invalid); assert.equal(data.response.status, 400);
