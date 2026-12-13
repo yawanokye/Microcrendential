@@ -1486,3 +1486,13 @@
 .studio-purpose-options label:has(input:checked) { border-color: #197062; background: #eaf5f1; }
 .studio-purpose-note { margin: 10px 0; padding: 12px 15px; background: #eaf5f1; border: 1px solid #b6d9d0; border-radius: 10px; color: #174d44; }
 .studio-purpose-note p { margin: 4px 0; }
+
+.ai-matching-lesson, .studio-repeated-lesson-note {
+  padding: .7rem .85rem;
+  border: 1px solid #dfce98;
+  border-radius: .5rem;
+  background: #fff9ea;
+  color: #493909;
+}
+.ai-matching-lesson details { margin-block: .55rem; }
+.ai-matching-lesson details p { white-space: pre-wrap; overflow-wrap: anywhere; }
