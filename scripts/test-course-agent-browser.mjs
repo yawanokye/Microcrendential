@@ -82,7 +82,7 @@ try {
   await page.getByLabel('Course title',{exact:true}).fill('Facilitator working title');
   await showCreate();
   const existingTitle=await page.locator('.studio-command-bar h2').innerText();await saved.filter({hasText:'lessons'}).getByRole('button',{name:'Review saved proposal'}).click();dialog=page.getByRole('dialog');
-  await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
+  await dialog.locator('summary').filter({hasText:'What should support a procurement decision?'}).click();await dialog.locator('summary').filter({hasText:'What should support a procurement decision?'}).locator('xpath=..').getByRole('combobox').selectOption('Evidence');await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.locator('.studio-command-bar h2').innerText(),existingTitle);await page.getByRole('button',{name:'Undo last studio change'}).click();
   checks.push('Facilitators can reorder an outline, preserve an existing course and undo approved draft changes');
   await showCreate();
   await page.route('**/api/library',async route=>{const type=route.request().postDataJSON()?.type;const resource=type==='video'?{id:'archive:review-video',title:'Evidence teaching video',authors:['Open educator'],year:2024,type:'video',subject:'',url:'https://archive.org/details/review-video',doi:'',source:'Internet Archive',license:'CC BY',abstract:''}:{id:'review-book',title:'Open evidence book',authors:['Open educator'],year:2024,type:'book',subject:'',url:'https://example.org/review-book',doi:'',source:'Open collection',license:'CC BY',abstract:''};await route.fulfill({json:{resources:type==='article'?[]:[resource],warnings:[]}});});
@@ -95,7 +95,7 @@ try {
   await page.waitForFunction(()=>document.activeElement?.id==='ai-review-lessons');
   assert.equal(await dialog.locator('.ai-proposal-actions').getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).isVisible(),true);
   assert.equal(await dialog.getByRole('button',{name:'Apply selected changes'}).isEnabled(),false);
-  await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
+  await dialog.locator('summary').filter({hasText:'What should support a procurement decision?'}).click();await dialog.locator('summary').filter({hasText:'What should support a procurement decision?'}).locator('xpath=..').getByRole('combobox').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   await dialog.getByRole('button',{name:'Apply selected changes'}).click();
   await dialog.waitFor({state:'hidden'});
@@ -254,7 +254,7 @@ try {
   assert.equal(persistedAssessment.assessmentConfig.questions.find(item=>item.prompt===newAiPrompt).approved,false);
   checks.push('Manual and extra AI questions append to an AI bank, support flexible answer options and save beyond the fixed per-attempt limit');
   await showCreate();await aiHome.locator('.studio-ai-saved > summary').click();await generated.getByRole('button',{name:'Review for open course'}).click();dialog=page.getByRole('dialog');
-  await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
+  await dialog.locator('summary').filter({hasText:'What should support a procurement decision?'}).click();await dialog.locator('summary').filter({hasText:'What should support a procurement decision?'}).locator('xpath=..').getByRole('combobox').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   await dialog.getByRole('button',{name:'Apply and save draft'}).click();await dialog.waitFor({state:'hidden'});
   await showCreate();
@@ -264,7 +264,7 @@ try {
   await showEditor();await page.getByLabel('Jump to any stage').selectOption('details');
   const existingCode=await page.getByLabel('Unique course code').inputValue();
   await showCreate();await generated.getByRole('button',{name:'Review as a new course'}).click();dialog=page.getByRole('dialog');
-  await dialog.getByText('What should support a procurement decision?',{exact:true}).click();await dialog.getByLabel('Correct answer').selectOption('Evidence');
+  await dialog.locator('summary').filter({hasText:'What should support a procurement decision?'}).click();await dialog.locator('summary').filter({hasText:'What should support a procurement decision?'}).locator('xpath=..').getByRole('combobox').selectOption('Evidence');
   await dialog.getByText('I have checked and confirmed the selected lesson outcome links',{exact:true}).click();
   await dialog.getByRole('button',{name:'Apply selected changes'}).click();await dialog.waitFor({state:'hidden'});
   await showEditor();await page.getByLabel('Jump to any stage').selectOption('details');assert.notEqual(await page.getByLabel('Unique course code').inputValue(),existingCode,'A separate AI course receives a fresh code');
