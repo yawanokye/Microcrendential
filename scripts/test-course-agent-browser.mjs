@@ -312,11 +312,17 @@ try {
   const guideFixture=await page.evaluate(async ({sourceCode,code})=>{
     const existing=(await (await fetch('/api/courses?code='+encodeURIComponent(sourceCode))).json()).courses[0];
     const section=existing.design.sections[0];
-    const materials=[['guide-ready','Evidence already assessed'],['guide-feedback','Give constructive feedback'],['guide-revise','Revise a lesson plan'],['guide-upload','Upload a reviewed plan'],['guide-spare','Reflection on the lesson']].map(([id,title])=>({id,title,kind:'Read',source:'Facilitator',plainText:'Review the example and explain your reasoning.',sectionId:section.id,sectionTitle:section.title,accessibilityChecked:true,outcomeIds:[existing.design.outcomes[0].id]}));
+    const reflection={id:'reflection-section',title:'Reflection on the lesson',description:'Use feedback to reflect on the lesson you taught.'};
+    const design={...existing.design,sections:[...existing.design.sections,reflection]};
+    const materials=[['guide-ready','Evidence already assessed'],['guide-feedback','Give constructive feedback'],['guide-revise','Revise a lesson plan'],['guide-upload','Upload a reviewed plan'],['guide-spare',reflection.title]].map(([id,title])=>({
+      id,title,kind:'Read',source:'Facilitator',plainText:'Review the example and explain your reasoning.',
+      sectionId:id==='guide-spare'?reflection.id:section.id,sectionTitle:id==='guide-spare'?reflection.title:section.title,
+      accessibilityChecked:true,outcomeIds:[existing.design.outcomes[0].id],
+    }));
     const items=Array.from({length:5},(_,index)=>({id:'guide-item-'+index,prompt:'Which response improves feedback in example '+(index+1)+'?',choices:['Name the action','Label the person'],answer:'Name the action',explanation:'Specific feedback describes a change the learner can make.'}));
     const activity=(id,materialId,count)=>({id,materialId,kind:'inline',title:id,instructions:'Review the examples.',sectionId:section.id,sectionTitle:section.title,required:true,passMark:70,attemptsAllowed:3,gradingMode:'rule',interactive:{kind:'knowledge_check',items:items.slice(0,count)}});
-    const activities=[activity('Ready evidence check','guide-ready',5),activity('Feedback check','guide-feedback',3),activity('Revision check','guide-revise',4),{...activity('Plan upload','guide-upload',0),interactive:undefined,gradingMode:'facilitator',responseType:'file'},activity('Recovered check','missing-old-block',5)];
-    const res=await fetch('/api/courses',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({submissionMode:'draft',code,title:'Lesson activity guide fixture',discipline:'Education',description:existing.description,design:existing.design,materials,activities,assessmentConfig:existing.assessmentConfig})});
+    const activities=[activity('Ready evidence check','guide-ready',5),activity('Feedback check','guide-feedback',3),activity('Revision check','guide-revise',4),{...activity('Plan upload','guide-upload',0),interactive:undefined,gradingMode:'facilitator',responseType:'file'},{...activity('Recovered check','missing-old-block',5),sectionId:reflection.id,sectionTitle:reflection.title}];
+    const res=await fetch('/api/courses',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({submissionMode:'draft',code,title:'Lesson activity guide fixture',discipline:'Education',description:existing.description,design,materials,activities,assessmentConfig:existing.assessmentConfig})});
     return {ok:res.ok,data:await res.json()};
   },{sourceCode:existingCode,code:gradingCourseCode});
   assert.ok(guideFixture.ok,JSON.stringify(guideFixture.data));
@@ -332,13 +338,14 @@ try {
   const row=(title)=>staffReview.locator('summary').filter({hasText:title}).first();
   const open=(title)=>row(title).click().then(()=>row(title).locator('xpath=..'));
   await row('Feedback check').getByText('2 items missing',{exact:true}).waitFor();
-  await row('Recovered check').getByText('Choose a lesson',{exact:true}).waitFor();
+  await row('Recovered check').getByText('Suggested lesson: Reflection on the lesson',{exact:true}).waitFor();
   await staffReview.getByRole('button',{name:'Draft missing quiz questions with AI'}).click();
   await staffReview.getByRole('button',{name:'Use drafted questions for 2 activities'}).waitFor();
   assert.equal(lessonQuestionCalls.length,2);
   assert.equal(lessonQuestionCalls[0].activity.items.length,3);
   const aheadOfReview=await page.evaluate(async code=>(await (await fetch('/api/courses?code='+encodeURIComponent(code))).json()).courses[0],gradingCourseCode);
   assert.equal(aheadOfReview.activities.find(activity=>activity.id==='Feedback check').interactive.items.length,3);
+  assert.equal(aheadOfReview.activities.find(activity=>activity.id==='Recovered check').materialId,'missing-old-block');
   const feedbackRow=await open('Feedback check');
   await feedbackRow.getByText('Answer: Name an action to try',{exact:true}).first().waitFor();
   await feedbackRow.getByRole('button',{name:'Edit lesson assessment'}).click();
@@ -369,10 +376,12 @@ try {
   await uploadGrading.getByLabel('Facilitator-approved marking rubric').fill('Relevance: 40 marks. Use of feedback: 40 marks. Clear next steps: 20 marks.');
   await uploadGrading.getByRole('button',{name:'Save content changes'}).click();
   const recoveredRow=await open('Recovered check');
-  await recoveredRow.getByRole('button',{name:'Choose lesson'}).click();
+  await recoveredRow.getByRole('button',{name:'Change lesson'}).click();
   const linkDialog=page.getByRole('dialog').filter({hasText:'Review activity without a lesson'});
-  await linkDialog.getByLabel('Link to a lesson').selectOption('guide-spare');
-  await linkDialog.getByRole('button',{name:'Link activity to lesson'}).click();
+  assert.equal(await linkDialog.getByLabel('Link to a lesson').inputValue(),'guide-spare');
+  await linkDialog.getByRole('button',{name:'Cancel'}).click();
+  await staffReview.getByRole('button',{name:'Use suggested lesson links'}).click();
+  await recoveredRow.getByText('Lesson: Reflection on the lesson',{exact:true}).waitFor();
   await staffReview.getByText(/activities? needs? attention/).waitFor({state:'hidden'});
   const guideSave=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/courses'&&response.request().method()==='PUT');
   await page.locator('.studio-command-bar').getByRole('button',{name:'Save draft',exact:true}).click();
@@ -386,8 +395,11 @@ try {
   assert.equal(feedbackCheck.materialId,'guide-feedback');
   assert.equal(persistedGuide.activities.find(activity=>activity.id==='Revision check').interactive.items.length,5);
   assert.match(persistedGuide.activities.find(activity=>activity.id==='Plan upload').rubric,/Relevance: 40 marks/);
-  assert.equal(persistedGuide.activities.find(activity=>activity.id==='Recovered check').materialId,'guide-spare');
-  checks.push('One review page drafts missing quiz questions in bulk, adds one new AI question for editing, and handles rubrics and unlinked activities without changing saved work before review');
+  const recoveredCheck=persistedGuide.activities.find(activity=>activity.id==='Recovered check');
+  assert.equal(recoveredCheck.materialId,'guide-spare');
+  assert.equal(recoveredCheck.sectionId,'reflection-section');
+  assert.deepEqual(recoveredCheck.interactive,aheadOfReview.activities.find(activity=>activity.id==='Recovered check').interactive);
+  checks.push('One review page drafts missing quiz questions in bulk, adds one new AI question for editing, and suggests a lesson for an unlinked activity without changing its saved questions');
 
   markingFixture=true;
   await showCreate();
@@ -398,7 +410,11 @@ try {
   await markingProposals.locator('article').filter({hasText:'Staff marking review fixture'}).getByRole('button',{name:'Review as a new course'}).click();
   const rubricReview=page.getByRole('dialog').filter({hasText:'Review lessons, activities and assessment'});
   await rubricReview.getByRole('button',{name:'Review activities',exact:true}).click();
-  await rubricReview.locator('summary').filter({hasText:'Written feedback task'}).click();
+  const writtenTask=rubricReview.locator('summary').filter({hasText:'Written feedback task'});
+  await writtenTask.getByText(/^Lesson: /).waitFor();
+  await writtenTask.click();
+  const proposedWrittenLesson=await rubricReview.getByLabel('Lesson for Written feedback task').inputValue();
+  assert.ok(proposedWrittenLesson);
   await rubricReview.getByText('Add or draft a marking rubric with criteria and marks for this activity.',{exact:true}).waitFor();
   assert.equal(await rubricReview.getByRole('button',{name:'Apply and save draft'}).isEnabled(),false);
   const feedbackRubric='Explain the issue: 40 marks. Give and justify a concrete next step: 60 marks.';
@@ -416,7 +432,10 @@ try {
   await rubricReview.getByRole('button',{name:'Apply and save draft'}).click();await rubricReview.waitFor({state:'hidden'});
   const rubricSaved=await rubricSave;assert.ok(rubricSaved.ok());const rubricCourseCode=(await rubricSaved.json()).course.code;
   const rubricDraft=await page.evaluate(async code=>(await (await fetch('/api/courses?code='+encodeURIComponent(code))).json()).courses[0],rubricCourseCode);
-  assert.equal(rubricDraft.activities.find(activity=>activity.title==='Written feedback task').rubric,feedbackRubric);
+  const savedWrittenTask=rubricDraft.activities.find(activity=>activity.title==='Written feedback task');
+  assert.equal(savedWrittenTask.rubric,feedbackRubric);
+  assert.equal(savedWrittenTask.materialId,proposedWrittenLesson);
+  assert.ok(rubricDraft.materials.some(material=>material.id===proposedWrittenLesson));
   assert.equal(rubricDraft.assessmentConfig.questions.find(question=>question.id==='guide-essay').scheme,essayRubric);
   assert.equal(rubricDraft.assessmentConfig.questions.find(question=>question.id==='guide-essay').approved,false);
   checks.push('Facilitators see answer keys in course review and can complete missing activity and essay rubrics in the AI proposal before saving');

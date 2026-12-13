@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { ActivityLessonSuggestion } from "@/lib/activity-lesson-links";
 import type { AssessmentQuestionRecord } from "@/lib/assessment-policy";
 import { publicCourseAiError } from "@/lib/course-ai-display";
-import type { LearningOutcome } from "@/lib/course-design";
+import type { CourseMaterialRecord, LearningOutcome } from "@/lib/course-design";
 import { interactiveIssues, type InteractiveActivity } from "@/lib/interactive-activities";
 import type { LessonActivityReviewItem } from "@/lib/lesson-activity-review";
 import { lessonQuestionContext, planLessonQuestions } from "@/lib/lesson-question-ai";
@@ -33,15 +34,18 @@ function waitForPoll(signal: AbortSignal) {
   });
 }
 
-export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ courseCode, outcomes, activities, activityIssues, questions, onActivity, onQuestion, onUseDrafts }: {
+export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ courseCode, outcomes, activities, materials, activityIssues, lessonSuggestions, questions, onActivity, onQuestion, onUseDrafts, onUseLessonLinks }: {
   courseCode: string;
   outcomes: LearningOutcome[];
   activities: StructuredLearningActivity[];
+  materials: CourseMaterialRecord[];
   activityIssues: LessonActivityReviewItem[];
+  lessonSuggestions: ActivityLessonSuggestion[];
   questions: Q[];
   onActivity?: (activity: StructuredLearningActivity) => void;
   onQuestion?: (question: Q) => void;
   onUseDrafts?: (activities: StructuredLearningActivity[]) => void;
+  onUseLessonLinks?: (suggestions: ActivityLessonSuggestion[]) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [progress, setProgress] = useState<{ done: number; total: number }>();
@@ -50,6 +54,8 @@ export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ course
   useEffect(() => () => controller.current?.abort(), []);
   const forScope = (item: LessonActivityReviewItem) => JSON.stringify([item.activity.interactive, item.lesson?.id, item.lesson && lessonQuestionContext(item.lesson, outcomes)]);
   const byActivity = new Map(activityIssues.map(item => [item.activity.id, item]));
+  const byLesson = new Map(materials.map(material => [material.id, material]));
+  const suggestedLessons = new Map(lessonSuggestions.map(item => [item.activityId, item]));
   const validDraft = (item?: LessonActivityReviewItem) => item && drafts[item.activity.id]?.source === forScope(item) ? drafts[item.activity.id] : undefined;
   const pending = activityIssues.filter(item => item.editor === "assessment" && item.lesson?.id && item.activity.interactive && planLessonQuestions(item.activity.interactive, "complete") && !validDraft(item));
   const ready = activityIssues.flatMap(item => {
@@ -103,7 +109,9 @@ export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ course
     <div><h3>Marking guides for course review</h3><p>Review every lesson activity and assessment question here. Open an item to see the questions, answers or rubric.</p></div>
     {activityIssues.length > 0 && <aside className="ai-review-guide">
       <b>{activityIssues.length} {activityIssues.length === 1 ? "activity needs" : "activities need"} attention</b>
-      <p>Let AI draft the missing questions. If an activity has no lesson, choose its lesson first.</p>
+      {lessonSuggestions.length > 0 && <p>{lessonSuggestions.length === 1 ? "One lesson link is" : `${lessonSuggestions.length} lesson links are`} suggested below. Check the lesson names, then use the suggested links or change them here.</p>}
+      {activityIssues.some(item => !item.lesson && !suggestedLessons.has(item.activity.id)) && <p>Choose a lesson only for activities without a clear match.</p>}
+      {onUseLessonLinks && lessonSuggestions.length > 0 && <div className="studio-inline-actions"><button type="button" onClick={() => onUseLessonLinks(lessonSuggestions)}>Use suggested lesson links</button></div>}
       {onUseDrafts && <div className="studio-inline-actions">
         {pending.length > 0 && <button type="button" disabled={Boolean(progress)} onClick={() => void draftMissing()}>Draft missing quiz questions with AI</button>}
         {ready.length > 0 && <button type="button" disabled={Boolean(progress)} onClick={() => onUseDrafts(ready)}>Use drafted questions for {ready.length} {ready.length === 1 ? "activity" : "activities"}</button>}
@@ -115,15 +123,21 @@ export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ course
       {!activities.length && <p>No graded activities are in this draft.</p>}
       {sorted.map(activity => {
         const issue = byActivity.get(activity.id);
+        const lesson = activity.materialId ? byLesson.get(activity.materialId) : undefined;
+        const suggested = suggestedLessons.get(activity.id);
         const draft = validDraft(issue);
         const assessed = draft ? { ...activity, interactive: draft.interactive } : activity;
-        return <details key={activity.id}><summary>{activity.title} <span className="review-assessment-status">{draft ? "AI questions ready" : reviewStatus(issue)}</span></summary>
-          {issue?.lesson && <p>Lesson: {issue.lesson.title}</p>}
-          {issue && !issue.lesson && <p>This activity has no linked lesson. Choose where it belongs or remove it from this draft.</p>}
+        return <details key={activity.id}><summary>{activity.title} <span className="review-assessment-status">{suggested ? `Suggested lesson: ${suggested.lesson.title}` : draft ? "AI questions ready" : reviewStatus(issue)}</span></summary>
+          {lesson && <p>Lesson: {lesson.title}</p>}
+          {suggested ? <p>{suggested.reason} Using this link keeps the existing questions or rubric.</p>
+            : issue && !issue.lesson && <p>Studio couldn’t find a clear lesson match. Choose where this activity belongs.</p>}
           {issue && issue.lesson && !draft && <p>{issue.reasons[0]}</p>}
           {failures[activity.id] && <p role="alert">{failures[activity.id]}</p>}
           <p>{activity.instructions}</p><ActivityMarkingGuide activity={assessed}/>
-          {onActivity && <button type="button" onClick={()=>onActivity(assessed)}>{!issue?.lesson && issue ? "Choose lesson" : assessed.interactive ? "Edit lesson assessment" : "Review marking settings"}</button>}
+          <div className="studio-inline-actions">
+            {suggested && onUseLessonLinks && <button type="button" onClick={() => onUseLessonLinks([suggested])}>Use this lesson</button>}
+            {onActivity && <button type="button" onClick={()=>onActivity(assessed)}>{!issue?.lesson && issue ? suggested ? "Change lesson" : "Choose lesson" : assessed.interactive ? "Edit lesson assessment" : "Review marking settings"}</button>}
+          </div>
         </details>;
       })}
     </section>

@@ -1,4 +1,5 @@
 import { questionNeedsAi, type AssessmentQuestionRecord } from "./assessment-policy";
+import { linkActivityToLesson, suggestActivityLessonLinks } from "./activity-lesson-links";
 import type { CourseAiProposal } from "./course-ai";
 import type { CourseMaterialRecord } from "./course-design";
 import { interactiveIssues } from "./interactive-activities";
@@ -35,6 +36,12 @@ export function draftWrittenActivity(material: CourseMaterialRecord, rubric = ""
 /** Make old saved proposals reviewable before they are applied. Do not invent a rubric. */
 export function prepareProposalMarking(proposal: CourseAiProposal) {
   const copy = structuredClone(proposal);
+  const suggestions = new Map(suggestActivityLessonLinks(copy.draft.materials, copy.draft.activities, copy.draft.design.sections)
+    .map(({ activityId, lesson }) => [activityId, lesson]));
+  copy.draft.activities = copy.draft.activities.map(activity => {
+    const lesson = suggestions.get(activity.id);
+    return lesson ? linkActivityToLesson(activity, lesson) : activity;
+  });
   const linked = new Set(copy.draft.activities.map(activity => activity.materialId));
   for (const material of copy.draft.materials) {
     if (material.id && isAiActivityBlock(material) && !linked.has(material.id)) copy.draft.activities.push(draftWrittenActivity(material));
