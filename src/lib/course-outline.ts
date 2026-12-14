@@ -24,3 +24,36 @@ export function activitySectionIndex(activity: { sectionId?: string; materialId?
   const lesson = materials.find((material, index) => materialKey(material, index) === activity.materialId);
   return materialSectionIndex({ sectionId: lesson?.sectionId || activity.sectionId }, sections);
 }
+
+type RequiredActivity = { id: string; title: string; kind: string; sectionId?: string; materialId?: string };
+
+export type LearnerContinuation =
+  | { kind: "lesson"; materialIndex: number; sectionIndex: number }
+  | { kind: "section"; sectionIndex: number; activity: RequiredActivity }
+  | { kind: "assessment" | "grades" | "overview" };
+
+/** Choose the first unfinished requirement in the published section order. Content that
+ * is optional still has a place in the outline, but it does not hold up the next step. */
+export function nextRequiredCourseStep({ materials, sections, completedMaterialIds, requiredActivities, passedActivityIds, finalAssessment }: {
+  materials: CourseMaterialRecord[];
+  sections: CourseSection[];
+  completedMaterialIds: ReadonlySet<string>;
+  requiredActivities: RequiredActivity[];
+  passedActivityIds: ReadonlySet<string>;
+  finalAssessment: "available" | "passed" | "none";
+}): LearnerContinuation {
+  const outstanding = requiredActivities.filter(activity => !passedActivityIds.has(activity.id));
+  const lessonsWithPendingActivity = new Set(outstanding.filter(activity => activity.kind === "inline").map(activity => activity.materialId));
+  for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
+    const materialIndex = materials.findIndex((material, index) => {
+      const id = materialKey(material, index);
+      return materialSectionIndex(material, sections) === sectionIndex && (
+        material.required !== false && !completedMaterialIds.has(id) || lessonsWithPendingActivity.has(id)
+      );
+    });
+    if (materialIndex >= 0) return { kind: "lesson", materialIndex, sectionIndex };
+    const activity = outstanding.find(item => activitySectionIndex(item, materials, sections) === sectionIndex);
+    if (activity) return { kind: "section", sectionIndex, activity };
+  }
+  return { kind: finalAssessment === "available" ? "assessment" : finalAssessment === "passed" ? "grades" : "overview" };
+}

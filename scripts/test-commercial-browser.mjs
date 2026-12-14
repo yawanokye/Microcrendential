@@ -35,7 +35,9 @@ try {
   await page.getByRole("button",{name:"Submit evidence for human marking",exact:true}).click();await page.getByRole("button",{name:"Evidence saved; grading pending",exact:true}).waitFor();checks.push("Human practical submission saves evidence and shows pending status");
   result=await api("marker","/api/delivery/evidence?courseCode=E2E-COMM");const evidence=result.data.items[0];assert.ok(evidence?.id);const denied=await api("moderator","/api/delivery/evidence",{type:"inline",id:evidence.id,mark:80,feedback:"The response meets the published rubric."},"PATCH");assert.equal(denied.response.status,403);
   result=await api("marker","/api/delivery/evidence",{type:"inline",id:evidence.id,mark:80,feedback:"The response meets the published evidence and judgement rubric."},"PATCH");assert.equal(result.response.status,200);checks.push("Assigned marker can grade evidence; moderator cannot");
-  await page.getByRole("button",{name:"Complete final lesson",exact:true}).waitFor({state:"visible"});await page.waitForTimeout(5100);const complete=page.getByRole("button",{name:"Complete final lesson",exact:true});await complete.click();await page.getByRole("heading",{name:"Complete every assessment activity"}).waitFor();await page.getByText("Evidence",{exact:true}).click();await page.getByRole("button",{name:/Submit.*assessment/}).click();checks.push("Completed required activity unlocks the final assessment");
+  await page.getByRole("button",{name:"Complete lesson and go to assessment",exact:true}).click();
+  await page.getByRole("button",{name:"Start assessment",exact:true}).click();
+  await page.getByRole("heading",{name:"Complete every assessment activity"}).waitFor();await page.getByText("Evidence",{exact:true}).click();await page.getByRole("button",{name:/Submit.*assessment/}).click();checks.push("Completed required activity unlocks the final assessment");
   result=await api("marker","/api/assessments?courseCode=E2E-COMM");const assessment=result.data.submissions[0];assert.equal(assessment.status,"awaiting_marking");result=await api("marker","/api/assessments",{id:assessment.id,decision:"marked",finalScore:80,feedback:"Evidence supports a clear and correct professional decision."},"PATCH");assert.equal(result.response.status,200);checks.push("Human final marking publishes the approved result");
   await courseNav.getByRole("button",{name:"Grades and feedback"}).click();const markedRow=page.getByRole("row",{name:/Course assessment/});await markedRow.getByText("80%").waitFor();await markedRow.getByText("View feedback").click();assert.match(await markedRow.innerText(),/Evidence supports a clear and correct professional decision/);checks.push("Gradebook shows the real marked result and facilitator feedback");
   result=await api("learner","/api/delivery",{action:"post",courseCode:"E2E-COMM",title:"A real course question",message:"How should I interpret this evidence?"});assert.equal(result.response.status,200);const outsider=await api("outsider","/api/delivery?area=posts&courseCode=E2E-COMM");assert.equal(outsider.response.status,403);checks.push("Discussions persist and respect course permissions");
@@ -43,6 +45,35 @@ try {
   result=await api("learner","/api/support",{category:"technical",message:"Test support ticket for the isolated browser acceptance suite."});assert.equal(result.response.status,201);result=await api("learner","/api/support");const ticket=result.data.tickets[0];result=await api("admin","/api/support",{id:ticket.id,message:"The support issue has been reviewed and resolved.",status:"resolved"},"PATCH");assert.equal(result.response.status,200);checks.push("Support ticket history retains the administrator response");
   const receipt=await fetch(`${origin}/api/payments/receipt?reference=E2E-RECEIPT`,{headers:{cookie:`ucc_render_session=${cookie("learner")}`}});assert.equal(receipt.status,200);assert.equal(receipt.headers.get("content-type"),"application/pdf");assert.ok((await receipt.arrayBuffer()).byteLength>500);checks.push("Verified payment receipt downloads as PDF");
   result=await api("marker","/api/assessments",{id:assessment.id,decision:"marked",finalScore:40,feedback:"Correction after moderation: the evidence does not satisfy the required standard."},"PATCH");assert.equal(result.response.status,200);result=await api("admin","/api/delivery?area=credential-reviews");assert.equal(result.data.items[0]?.credential_status,"under_review");checks.push("Downward grade correction flags the issued certificate for review");
+  const continuing = await browser.newContext({viewport:{width:390,height:844}});
+  await continuing.addCookies([{ name:"ucc_render_session", value:cookie("otherlearner"), url:origin }]);
+  const coursePage = await continuing.newPage(), completionWrites = [];
+  coursePage.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/learning-progress") {
+      const body = request.postDataJSON();
+      if (body.completed) completionWrites.push(body.materialId);
+    }
+  });
+  await coursePage.goto(`${origin}/learn/E2E-CONTINUE?view=assessment`);
+  await coursePage.getByText(/Complete the required lessons and activities before starting your assessment/).waitFor();
+  assert.equal(await coursePage.getByRole("button",{name:"Start assessment",exact:true}).count(),0);
+  await coursePage.goto(`${origin}/learn/E2E-CONTINUE/practise-lesson`);
+  await coursePage.getByText("Activity passed · 100/100",{exact:true}).waitFor();
+  await coursePage.getByRole("button",{name:"Continue to next section",exact:true}).click();
+  await coursePage.getByRole("heading",{name:"Review your feedback",exact:true}).waitFor();
+  assert.deepEqual(completionWrites,[],"Continuing from a completed lesson does not record another completion");
+  await coursePage.getByRole("button",{name:"Complete lesson and go to assessment",exact:true}).click();
+  await coursePage.getByRole("heading",{name:"Course assessment",exact:true}).waitFor();
+  await coursePage.getByRole("button",{name:"Start assessment",exact:true}).waitFor();
+  assert.deepEqual(completionWrites,["feedback-lesson"]);
+  result=await api("otherlearner","/api/learning-progress?courseCode=E2E-CONTINUE");
+  assert.deepEqual(result.data.completedMaterialIds.sort(),["feedback-lesson","practise-lesson"]);
+  await coursePage.goto(`${origin}/learn/E2E-CONTINUE/feedback-lesson`);
+  await coursePage.getByRole("button",{name:"Go to final assessment",exact:true}).click();
+  await coursePage.getByRole("button",{name:"Start assessment",exact:true}).waitFor();
+  assert.deepEqual(completionWrites,["feedback-lesson"],"Reopening the completed final lesson does not complete it again or start an assessment");
+  await continuing.close();
+  checks.push("A learner with a saved pass can continue to the next required section, then to the final assessment without repeating work or opening it early");
   const output=resolve(process.env.TEST_ARTIFACT_DIR||join(directory,"screenshots"));mkdirSync(output,{recursive:true});
   for(const [name,width,height,path] of [["learner-desktop",1440,1000,"/?view=overview"],["learner-mobile",390,844,"/learn/E2E-COMM/lesson-one"]]){await page.setViewportSize({width,height});await page.goto(`${origin}${path}`);await page.getByRole("heading",{name:name==="learner-desktop"?"Your saved learning":"Evidence and judgement"}).waitFor();await page.screenshot({path:join(output,`${name}.png`),fullPage:true});screenshots.push(join(output,`${name}.png`));assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),`${name} has no horizontal page overflow`);}
   const staff=await browser.newContext({viewport:{width:1440,height:1000}});await staff.addCookies([{name:"ucc_render_session",value:cookie("marker"),url:origin}]);const staffPage=await staff.newPage();await staffPage.goto(`${origin}/?view=delivery&courseCode=E2E-COMM`);await staffPage.getByRole("heading",{name:"Gradebook and engagement"}).waitFor();await staffPage.screenshot({path:join(output,"facilitator-gradebook.png"),fullPage:true});screenshots.push(join(output,"facilitator-gradebook.png"));assert.deepEqual(errors,[]);checks.push("Desktop and phone layouts render without page errors or page overflow");

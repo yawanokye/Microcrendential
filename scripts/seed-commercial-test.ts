@@ -1,6 +1,7 @@
 import { getRawDb } from "../src/db/raw";
 import { defaultCourseDesign } from "../src/lib/course-design";
 import { enrolWithSnapshot } from "../src/lib/course-access";
+import { REQUIRED_ACTIVITY_POLICY } from "../src/lib/learner-progression-policy";
 import { putStoredFile } from "../src/lib/render-storage";
 import sharp from "sharp";
 if(!process.env.DATA_DIR?.includes("ucc-browser-test-")||!process.env.SQLITE_PATH?.startsWith(process.env.DATA_DIR))throw new Error("Use an isolated browser-test directory.");
@@ -23,4 +24,25 @@ enrolWithSnapshot("learner@example.test","E2E-COMM");
 await db.prepare("INSERT INTO colab_assignments(course_code,title,instructions,template_file_key,template_file_name,rubric,attempts_allowed,created_by_email) VALUES('E2E-COMM','Optional notebook','Explain an evidence analysis','test-notebook.ipynb','test-notebook.ipynb','Evidence accuracy and interpretation',3,'owner@example.test')").run();
 for(const [name,role] of [["marker","marker"],["moderator","moderator"]])await db.prepare("INSERT INTO course_team(course_code,user_email,team_role,assigned_by) VALUES('E2E-COMM',?,?,'owner@example.test')").bind(`${name}@example.test`,role).run();
 await db.prepare("INSERT INTO payment_orders(reference,user_email,course_code,purpose,amount_pesewas,status,paid_at,provider_data_json) VALUES('E2E-RECEIPT','learner@example.test','E2E-COMM','enrollment',8000,'paid',CURRENT_TIMESTAMP,'{\"test\":true}')").run();
+
+const continuationDesign = defaultCourseDesign();
+continuationDesign.sections = [
+  { id: "practise", title: "Practise the decision", description: "Practise a decision and review the feedback." },
+  { id: "feedback", title: "Apply the feedback", description: "Review feedback before the final assessment." },
+];
+const continuationMaterials = [
+  { ...material, id: "practise-lesson", sectionId: "practise", title: "Plan and rehearse", readableHtml: "<p>Prepare a plan and rehearse it.</p>" },
+  { ...material, id: "optional-reading", sectionId: "practise", title: "Optional preparation reading", readableHtml: "<p>Read a supporting example.</p>", required: false },
+  { ...material, id: "feedback-lesson", sectionId: "feedback", title: "Review your feedback", readableHtml: "<p>Identify the next improvement.</p>" },
+];
+const passedActivity = { ...activity, id: "practise-activity", materialId: "practise-lesson", sectionId: "practise", passMark: 70 };
+const continuationAssessment = {
+  progressionPolicy: REQUIRED_ACTIVITY_POLICY, passMark: 80, attempts: "3",
+  questions: [{ id: "evidence", type: "Multiple choice", prompt: "What supports a responsible decision?", options: ["Evidence", "Guesswork"], correctAnswer: "Evidence", points: 1, approved: true, previewed: true }],
+};
+await db.prepare("INSERT INTO course_drafts(code,title,status,created_by_email,design_json,materials_json,activities_json,assessment_config_json) VALUES('E2E-CONTINUE','Continuing after practice','active','owner@example.test',?,?,?,?)")
+  .bind(JSON.stringify(continuationDesign), JSON.stringify(continuationMaterials), JSON.stringify([passedActivity]), JSON.stringify(continuationAssessment)).run();
+await enrolWithSnapshot("otherlearner@example.test", "E2E-CONTINUE");
+await db.prepare("INSERT INTO learning_progress(user_email,course_code,material_id,completed,completed_at) VALUES('otherlearner@example.test','E2E-CONTINUE','practise-lesson',1,CURRENT_TIMESTAMP)").run();
+await db.prepare("INSERT INTO material_activity_submissions(user_email,course_code,material_id,activity_id,mark,pass_mark,passed,feedback,assessed_at) VALUES('otherlearner@example.test','E2E-CONTINUE','practise-lesson','practise-activity',100,70,1,'You supported the decision with clear evidence.',CURRENT_TIMESTAMP)").run();
 console.log(JSON.stringify({seeded:true}));
