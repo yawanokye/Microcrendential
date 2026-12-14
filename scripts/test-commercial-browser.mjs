@@ -11,7 +11,7 @@ try{playwright=require("playwright");}catch{playwright=require(join(process.env.
 const productionProject=resolve(process.env.TEST_PRODUCTION_PROJECT||'.');
 const directory=mkdtempSync(join(tmpdir(),"ucc-browser-test-")),port=Number(process.env.TEST_PORT||3107),origin=`http://127.0.0.1:${port}`,secret="isolated-commercial-browser-test-secret",env={...process.env,DATA_DIR:directory,SQLITE_PATH:join(directory,"test.sqlite"),AUTH_SECRET:secret,NODE_ENV:"production",DEMONSTRATION_FULL_FUNCTIONALITY:"true",DEMONSTRATION_ALLOW_OFFICIAL_CREDENTIALS:"true",NEXT_PUBLIC_APP_URL:origin,EMAIL_PROVIDER:"",AUTO_BACKUP_ENABLED:"false",PORT:String(port),HOSTNAME:"127.0.0.1"};
 for(const key of Object.keys(env))if(/^(RESEND_|GMAIL_|GOOGLE_OAUTH_|SMTP_)/.test(key)||key==="SUPPORT_EMAIL")delete env[key];
-execFileSync(process.execPath,["--import","tsx","scripts/seed-commercial-test.ts"],{env,stdio:["ignore","pipe","pipe"]});
+execFileSync(process.execPath,["--import","tsx","scripts/seed-commercial-test.ts"],{env:{...env,TEST_LEARNER_CONTINUATION:"true"},stdio:["ignore","pipe","pipe"]});
 cpSync(join(productionProject,"public"),join(productionProject,".next/standalone/public"),{recursive:true});cpSync(join(productionProject,".next/static"),join(productionProject,".next/standalone/.next/static"),{recursive:true});
 const server=spawn(process.execPath,[join(productionProject,".next/standalone/server.js")],{env,stdio:["ignore","pipe","pipe"]});
 let logs="";server.stdout.on("data",d=>{logs+=d;});server.stderr.on("data",d=>{logs+=d;});
@@ -20,7 +20,7 @@ async function api(name,path,body,method="POST") {const response=await fetch(`${
 let browser;const checks=[],screenshots=[];
 try {
   let ready=false;for(let i=0;i<100;i++){try{if((await fetch(`${origin}/api/health/live`)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert.ok(ready,"Local production server became ready");checks.push("Production liveness returned 200");
-  let result=await api("learner","/api/courses");assert.equal(result.data.courses[0].assessmentConfig.questions[0].correctAnswer,undefined);assert.equal(result.data.courses[0].assessmentConfig.questions[0].scheme,undefined);checks.push("Learner course response omits answer keys and marking rubrics");
+  let result=await api("learner","/api/courses?code=E2E-COMM");assert.equal(result.data.courses[0].assessmentConfig.questions[0].correctAnswer,undefined);assert.equal(result.data.courses[0].assessmentConfig.questions[0].scheme,undefined);checks.push("Learner course response omits answer keys and marking rubrics");
   const context=await playwright.chromium.launch({headless:true,executablePath:process.env.TEST_CHROMIUM_EXECUTABLE||playwright.chromium.executablePath(),args:process.env.TEST_CHROMIUM_EXECUTABLE?["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--disable-gpu"]:[]});browser=context;
   const learner=await browser.newContext({viewport:{width:1440,height:1000}});await learner.addCookies([{name:"ucc_render_session",value:cookie("learner"),url:origin}]);const page=await learner.newPage(),errors=[];page.on("pageerror",e=>errors.push(e.message));
   await page.goto(`${origin}/?view=learning`);await page.getByRole("heading",{name:"My courses",exact:true}).waitFor();await page.locator(".portal-account-menu > summary").click();const accountMenu=page.getByRole("navigation",{name:"Learner account",exact:true});for(const label of ["My programmes","My notes","Transcripts","Academic progress","Help centre","Student resource centre","Open Access Library","Course catalogue","Credential wallet","Sign out"])assert.ok(await accountMenu.getByRole("link",{name:label,exact:true}).isVisible(),label);await accountMenu.getByRole("button",{name:"Settings and profile",exact:true}).click();await page.getByRole("heading",{name:"Learner profile",exact:true}).waitFor();await page.keyboard.press("Escape");await page.locator(".portal-account-menu > summary").click();await accountMenu.getByRole("link",{name:"My notes",exact:true}).click();await page.getByRole("heading",{name:"My notes",exact:true}).waitFor();await page.getByText("You have not saved any notes yet.",{exact:false}).waitFor();checks.push("Learner account menu opens the real profile and private notes area");await page.goto(`${origin}/?view=learning`);await page.getByRole("heading",{name:"My courses",exact:true}).waitFor();await page.locator(".portal-account-menu > summary").click();await page.getByRole("navigation",{name:"Learner account",exact:true}).getByRole("link",{name:"Student resource centre",exact:true}).click();await page.getByRole("heading",{name:"Student resource centre",exact:true}).waitFor();assert.ok(await page.locator(".learner-resource-grid").getByRole("link",{name:/Open Access Library/}).isVisible());checks.push("Student resource centre links to the signed-in library and support tools");
@@ -59,21 +59,38 @@ try {
   assert.equal(await coursePage.getByRole("button",{name:"Start assessment",exact:true}).count(),0);
   await coursePage.goto(`${origin}/learn/E2E-CONTINUE/practise-lesson`);
   await coursePage.getByText("Activity passed · 100/100",{exact:true}).waitFor();
+  await coursePage.getByRole("button",{name:"Open upload task",exact:true}).waitFor();
+  assert.equal(await coursePage.getByText(/This proposed task requires facilitator approval/).count(),0);
   await coursePage.getByRole("button",{name:"Continue to next section",exact:true}).click();
   await coursePage.getByRole("heading",{name:"Review your feedback",exact:true}).waitFor();
   assert.deepEqual(completionWrites,[],"Continuing from a completed lesson does not record another completion");
+  await coursePage.getByRole("button",{name:"Complete and continue",exact:true}).click();
+  await coursePage.getByRole("heading",{name:"Submit your work here",exact:true}).waitFor();
+  await coursePage.getByText(/Follow the facilitator's privacy instructions before sharing/).waitFor();
+  assert.equal(await coursePage.getByText(/For facilitator review|must approve the task/).count(),0);
+  await coursePage.getByLabel("Upload your work",{exact:true}).setInputFiles({
+    name:"lesson-plan-and-record.txt",mimeType:"text/plain",buffer:Buffer.from("Test lesson plan and non-identifying rehearsal record."),
+  });
+  await coursePage.getByRole("button",{name:"Submit evidence for human marking",exact:true}).click();
+  await coursePage.getByRole("button",{name:"Evidence saved; grading pending",exact:true}).waitFor();
+  assert.equal(await coursePage.getByRole("button",{name:"Go to final assessment",exact:true}).count(),0);
+  result=await api("owner","/api/delivery/evidence?courseCode=E2E-CONTINUE");
+  const uploadSubmission=result.data.items[0];
+  assert.ok(uploadSubmission?.id);
+  result=await api("owner","/api/delivery/evidence",{type:"inline",id:uploadSubmission.id,mark:85,feedback:"Your plan and rehearsal record show a defensible approach."},"PATCH");
+  assert.equal(result.response.status,200,JSON.stringify(result.data));
   await coursePage.getByRole("button",{name:"Complete lesson and go to assessment",exact:true}).click();
   await coursePage.getByRole("heading",{name:"Course assessment",exact:true}).waitFor();
   await coursePage.getByRole("button",{name:"Start assessment",exact:true}).waitFor();
-  assert.deepEqual(completionWrites,["feedback-lesson"]);
+  assert.deepEqual(completionWrites,["feedback-lesson","submit-evidence"]);
   result=await api("otherlearner","/api/learning-progress?courseCode=E2E-CONTINUE");
-  assert.deepEqual(result.data.completedMaterialIds.sort(),["feedback-lesson","practise-lesson"]);
-  await coursePage.goto(`${origin}/learn/E2E-CONTINUE/feedback-lesson`);
+  assert.deepEqual(result.data.completedMaterialIds.sort(),["feedback-lesson","practise-lesson","submit-evidence"]);
+  await coursePage.goto(`${origin}/learn/E2E-CONTINUE/submit-evidence`);
   await coursePage.getByRole("button",{name:"Go to final assessment",exact:true}).click();
   await coursePage.getByRole("button",{name:"Start assessment",exact:true}).waitFor();
-  assert.deepEqual(completionWrites,["feedback-lesson"],"Reopening the completed final lesson does not complete it again or start an assessment");
+  assert.deepEqual(completionWrites,["feedback-lesson","submit-evidence"],"Reopening the completed final lesson does not complete it again or start an assessment");
   await continuing.close();
-  checks.push("A learner with a saved pass can continue to the next required section, then to the final assessment without repeating work or opening it early");
+  checks.push("A learner with a saved pass can continue to the next section, upload the practical evidence, and reach the final assessment after marking without repeating work");
   const output=resolve(process.env.TEST_ARTIFACT_DIR||join(directory,"screenshots"));mkdirSync(output,{recursive:true});
   for(const [name,width,height,path] of [["learner-desktop",1440,1000,"/?view=overview"],["learner-mobile",390,844,"/learn/E2E-COMM/lesson-one"]]){await page.setViewportSize({width,height});await page.goto(`${origin}${path}`);await page.getByRole("heading",{name:name==="learner-desktop"?"Your saved learning":"Evidence and judgement"}).waitFor();await page.screenshot({path:join(output,`${name}.png`),fullPage:true});screenshots.push(join(output,`${name}.png`));assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),`${name} has no horizontal page overflow`);}
   const staff=await browser.newContext({viewport:{width:1440,height:1000}});await staff.addCookies([{name:"ucc_render_session",value:cookie("marker"),url:origin}]);const staffPage=await staff.newPage();await staffPage.goto(`${origin}/?view=delivery&courseCode=E2E-COMM`);await staffPage.getByRole("heading",{name:"Gradebook and engagement"}).waitFor();await staffPage.screenshot({path:join(output,"facilitator-gradebook.png"),fullPage:true});screenshots.push(join(output,"facilitator-gradebook.png"));assert.deepEqual(errors,[]);checks.push("Desktop and phone layouts render without page errors or page overflow");

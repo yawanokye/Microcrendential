@@ -112,6 +112,7 @@ function learnerVisibleCourse(course: PresentedCourse) {
     sectionId: activity.sectionId,
     sectionTitle: activity.sectionTitle,
     materialId: activity.materialId,
+    uploadForActivityId: activity.uploadForActivityId,
     responseType: activity.responseType,
     responseEntryMode: activity.responseEntryMode,
     gradingMode: activity.gradingMode,

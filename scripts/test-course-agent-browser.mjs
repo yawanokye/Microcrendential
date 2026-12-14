@@ -321,7 +321,7 @@ try {
     }));
     const items=Array.from({length:5},(_,index)=>({id:'guide-item-'+index,prompt:'Which response improves feedback in example '+(index+1)+'?',choices:['Name the action','Label the person'],answer:'Name the action',explanation:'Specific feedback describes a change the learner can make.'}));
     const activity=(id,materialId,count)=>({id,materialId,kind:'inline',title:id,instructions:'Review the examples.',sectionId:section.id,sectionTitle:section.title,required:true,passMark:70,attemptsAllowed:3,gradingMode:'rule',interactive:{kind:'knowledge_check',items:items.slice(0,count)}});
-    const activities=[activity('Ready evidence check','guide-ready',5),activity('Feedback check','guide-feedback',3),activity('Revision check','guide-revise',4),{...activity('Plan upload','guide-upload',0),interactive:undefined,gradingMode:'facilitator',responseType:'file'},{...activity('Recovered check','missing-old-block',5),sectionId:reflection.id,sectionTitle:reflection.title}];
+    const activities=[activity('Ready evidence check','guide-ready',5),{...activity('Feedback check','guide-feedback',3),instructions:'For facilitator review: Practise giving constructive feedback. Submit the lesson plan and rehearsal record as proposed evidence. Complete the quiz questions for practice.'},activity('Revision check','guide-revise',4),{...activity('Plan upload','guide-upload',0),interactive:undefined,gradingMode:'facilitator',responseType:'file'},{...activity('Recovered check','missing-old-block',5),sectionId:reflection.id,sectionTitle:reflection.title}];
     const res=await fetch('/api/courses',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({submissionMode:'draft',code,title:'Lesson activity guide fixture',discipline:'Education',description:existing.description,design,materials,activities,assessmentConfig:existing.assessmentConfig})});
     return {ok:res.ok,data:await res.json()};
   },{sourceCode:existingCode,code:gradingCourseCode});
@@ -382,6 +382,15 @@ try {
   await linkDialog.getByRole('button',{name:'Cancel'}).click();
   await staffReview.getByRole('button',{name:'Use suggested lesson links'}).click();
   await recoveredRow.getByText('Lesson: Reflection on the lesson',{exact:true}).waitFor();
+  await feedbackRow.getByRole('button',{name:'Prepare upload task'}).click();
+  const prepareUpload=staffReview.getByRole('region',{name:'Prepare an upload task'});
+  const uploadInstructions=await prepareUpload.getByLabel('Learner instructions').inputValue();
+  assert.match(uploadInstructions,/Submit the lesson plan and rehearsal record as evidence/);
+  assert.doesNotMatch(uploadInstructions,/facilitator review|quiz questions/);
+  await prepareUpload.getByLabel('Marking rubric for this upload').fill('Clear feedback: 50 marks. Evidence of a realistic plan revision: 50 marks.');
+  await prepareUpload.getByRole('checkbox',{name:/I checked that the instructions/}).check();
+  await prepareUpload.getByRole('button',{name:'Add required upload to draft'}).click();
+  await feedbackRow.getByText('Upload work: Feedback check',{exact:true}).waitFor();
   await staffReview.getByText(/activities? needs? attention/).waitFor({state:'hidden'});
   const guideSave=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/courses'&&response.request().method()==='PUT');
   await page.locator('.studio-command-bar').getByRole('button',{name:'Save draft',exact:true}).click();
@@ -393,13 +402,21 @@ try {
   assert.equal(feedbackCheck.interactive.items[5].prompt,'How can a revision rationale help learners?');
   assert.equal(feedbackCheck.passMark,70);
   assert.equal(feedbackCheck.materialId,'guide-feedback');
+  const practicalUpload=persistedGuide.activities.find(activity=>activity.uploadForActivityId==='Feedback check');
+  assert.equal(practicalUpload.responseType,'file');
+  assert.equal(practicalUpload.gradingMode,'facilitator');
+  assert.equal(practicalUpload.required,true);
+  assert.equal(practicalUpload.passMark,70);
+  const uploadBlock=persistedGuide.materials.find(material=>material.id===practicalUpload.materialId);
+  assert.equal(uploadBlock.kind,'Activity');
+  assert.equal(uploadBlock.sectionId,feedbackCheck.sectionId);
   assert.equal(persistedGuide.activities.find(activity=>activity.id==='Revision check').interactive.items.length,5);
   assert.match(persistedGuide.activities.find(activity=>activity.id==='Plan upload').rubric,/Relevance: 40 marks/);
   const recoveredCheck=persistedGuide.activities.find(activity=>activity.id==='Recovered check');
   assert.equal(recoveredCheck.materialId,'guide-spare');
   assert.equal(recoveredCheck.sectionId,'reflection-section');
   assert.deepEqual(recoveredCheck.interactive,aheadOfReview.activities.find(activity=>activity.id==='Recovered check').interactive);
-  checks.push('One review page drafts missing quiz questions in bulk, adds one new AI question for editing, and suggests a lesson for an unlinked activity without changing its saved questions');
+  checks.push('One review page drafts and links quiz questions and adds a separate, required practical upload without changing the saved quiz');
 
   markingFixture=true;
   await showCreate();

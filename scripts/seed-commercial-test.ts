@@ -25,24 +25,36 @@ await db.prepare("INSERT INTO colab_assignments(course_code,title,instructions,t
 for(const [name,role] of [["marker","marker"],["moderator","moderator"]])await db.prepare("INSERT INTO course_team(course_code,user_email,team_role,assigned_by) VALUES('E2E-COMM',?,?,'owner@example.test')").bind(`${name}@example.test`,role).run();
 await db.prepare("INSERT INTO payment_orders(reference,user_email,course_code,purpose,amount_pesewas,status,paid_at,provider_data_json) VALUES('E2E-RECEIPT','learner@example.test','E2E-COMM','enrollment',8000,'paid',CURRENT_TIMESTAMP,'{\"test\":true}')").run();
 
-const continuationDesign = defaultCourseDesign();
-continuationDesign.sections = [
-  { id: "practise", title: "Practise the decision", description: "Practise a decision and review the feedback." },
-  { id: "feedback", title: "Apply the feedback", description: "Review feedback before the final assessment." },
-];
-const continuationMaterials = [
-  { ...material, id: "practise-lesson", sectionId: "practise", title: "Plan and rehearse", readableHtml: "<p>Prepare a plan and rehearse it.</p>" },
-  { ...material, id: "optional-reading", sectionId: "practise", title: "Optional preparation reading", readableHtml: "<p>Read a supporting example.</p>", required: false },
-  { ...material, id: "feedback-lesson", sectionId: "feedback", title: "Review your feedback", readableHtml: "<p>Identify the next improvement.</p>" },
-];
-const passedActivity = { ...activity, id: "practise-activity", materialId: "practise-lesson", sectionId: "practise", passMark: 70 };
-const continuationAssessment = {
-  progressionPolicy: REQUIRED_ACTIVITY_POLICY, passMark: 80, attempts: "3",
-  questions: [{ id: "evidence", type: "Multiple choice", prompt: "What supports a responsible decision?", options: ["Evidence", "Guesswork"], correctAnswer: "Evidence", points: 1, approved: true, previewed: true }],
-};
-await db.prepare("INSERT INTO course_drafts(code,title,status,created_by_email,design_json,materials_json,activities_json,assessment_config_json) VALUES('E2E-CONTINUE','Continuing after practice','active','owner@example.test',?,?,?,?)")
-  .bind(JSON.stringify(continuationDesign), JSON.stringify(continuationMaterials), JSON.stringify([passedActivity]), JSON.stringify(continuationAssessment)).run();
-await enrolWithSnapshot("otherlearner@example.test", "E2E-CONTINUE");
-await db.prepare("INSERT INTO learning_progress(user_email,course_code,material_id,completed,completed_at) VALUES('otherlearner@example.test','E2E-CONTINUE','practise-lesson',1,CURRENT_TIMESTAMP)").run();
-await db.prepare("INSERT INTO material_activity_submissions(user_email,course_code,material_id,activity_id,mark,pass_mark,passed,feedback,assessed_at) VALUES('otherlearner@example.test','E2E-CONTINUE','practise-lesson','practise-activity',100,70,1,'You supported the decision with clear evidence.',CURRENT_TIMESTAMP)").run();
+if (process.env.TEST_LEARNER_CONTINUATION === "true") {
+  const continuationDesign = defaultCourseDesign();
+  continuationDesign.sections = [
+    { id: "practise", title: "Practise the decision", description: "Practise a decision and review the feedback." },
+    { id: "feedback", title: "Apply the feedback", description: "Review feedback before the final assessment." },
+  ];
+  const continuationMaterials = [
+    { ...material, id: "practise-lesson", sectionId: "practise", title: "Plan and rehearse", readableHtml: "<p>Prepare a plan and rehearse it.</p>" },
+    { ...material, id: "optional-reading", sectionId: "practise", title: "Optional preparation reading", readableHtml: "<p>Read a supporting example.</p>", required: false },
+    { ...material, id: "feedback-lesson", sectionId: "feedback", title: "Review your feedback", readableHtml: "<p>Identify the next improvement.</p>" },
+    { ...material, id: "submit-evidence", sectionId: "feedback", kind: "Activity", title: "Submit the lesson plan and record", readableHtml: undefined },
+  ];
+  const passedActivity = { ...activity, id: "practise-activity", materialId: "practise-lesson", sectionId: "practise", passMark: 70,
+    instructions: "This proposed task requires facilitator approval. Prepare a lesson plan. Retain a lesson plan and a rehearsal record as proposed evidence. Complete the five scenario items for formative practice.",
+    interactive: { kind: "knowledge_check", items: ["source", "date", "conclusion", "evidence", "next step"].map((name, index) => ({
+      id: "practice-" + index, prompt: "Identify the " + name, choices: [name, "Guess"], answer: name, explanation: "Use the verified " + name + ".",
+    })) },
+  };
+  const uploadActivity = { ...activity, id: "upload-task", materialId: "submit-evidence", sectionId: "feedback", uploadForActivityId: passedActivity.id,
+    title: "Upload your lesson plan and rehearsal record", responseType: "file", passMark: 70,
+    instructions: "For facilitator review: Prepare a short lesson plan and rehearse your discussion. Submit the plan and an agreed non-identifying rehearsal record in one file. Follow the facilitator's privacy instructions before sharing. The facilitator must approve the task, resources, evidence and criteria before use.",
+  };
+  const continuationAssessment = {
+    progressionPolicy: REQUIRED_ACTIVITY_POLICY, passMark: 80, attempts: "3",
+    questions: [{ id: "evidence", type: "Multiple choice", prompt: "What supports a responsible decision?", options: ["Evidence", "Guesswork"], correctAnswer: "Evidence", points: 1, approved: true, previewed: true }],
+  };
+  await db.prepare("INSERT INTO course_drafts(code,title,status,created_by_email,design_json,materials_json,activities_json,assessment_config_json) VALUES('E2E-CONTINUE','Continuing after practice','active','owner@example.test',?,?,?,?)")
+    .bind(JSON.stringify(continuationDesign), JSON.stringify(continuationMaterials), JSON.stringify([passedActivity, uploadActivity]), JSON.stringify(continuationAssessment)).run();
+  await enrolWithSnapshot("otherlearner@example.test", "E2E-CONTINUE");
+  await db.prepare("INSERT INTO learning_progress(user_email,course_code,material_id,completed,completed_at) VALUES('otherlearner@example.test','E2E-CONTINUE','practise-lesson',1,CURRENT_TIMESTAMP)").run();
+  await db.prepare("INSERT INTO material_activity_submissions(user_email,course_code,material_id,activity_id,mark,pass_mark,passed,feedback,assessed_at) VALUES('otherlearner@example.test','E2E-CONTINUE','practise-lesson','practise-activity',100,70,1,'You supported the decision with clear evidence.',CURRENT_TIMESTAMP)").run();
+}
 console.log(JSON.stringify({seeded:true}));
