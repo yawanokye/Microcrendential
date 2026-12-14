@@ -7,10 +7,12 @@ import { publicCourseAiError } from "@/lib/course-ai-display";
 import type { CourseMaterialRecord, LearningOutcome } from "@/lib/course-design";
 import { interactiveIssues, type InteractiveActivity } from "@/lib/interactive-activities";
 import type { LessonActivityReviewItem } from "@/lib/lesson-activity-review";
+import { requestsPracticalEvidence } from "@/lib/learner-activity-instructions";
 import { lessonQuestionContext, planLessonQuestions } from "@/lib/lesson-question-ai";
 import { MIN_LESSON_QUESTIONS } from "@/lib/learner-progression-policy";
 import type { StructuredLearningActivity } from "@/lib/structured-learning-activities";
 import { ActivityMarkingGuide, QuestionMarkingGuide } from "./staff-marking-guide";
+import { StudioActivityUpload, type ActivityUploadDraft } from "./studio-activity-upload";
 
 type Draft = { interactive: InteractiveActivity; source: string };
 type Job = { status: string; error?: string; proposal?: { targetMaterialId?: string; lessonQuestions?: { assessment: InteractiveActivity } } };
@@ -34,7 +36,7 @@ function waitForPoll(signal: AbortSignal) {
   });
 }
 
-export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ courseCode, outcomes, activities, materials, activityIssues, lessonSuggestions, questions, onActivity, onQuestion, onUseDrafts, onUseLessonLinks }: {
+export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ courseCode, outcomes, activities, materials, activityIssues, lessonSuggestions, questions, onActivity, onQuestion, onUseDrafts, onUseLessonLinks, onAddUpload }: {
   courseCode: string;
   outcomes: LearningOutcome[];
   activities: StructuredLearningActivity[];
@@ -46,7 +48,9 @@ export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ course
   onQuestion?: (question: Q) => void;
   onUseDrafts?: (activities: StructuredLearningActivity[]) => void;
   onUseLessonLinks?: (suggestions: ActivityLessonSuggestion[]) => void;
+  onAddUpload?: (quiz: StructuredLearningActivity, draft: ActivityUploadDraft) => boolean;
 }) {
+  const [uploadFor, setUploadFor] = useState("");
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [progress, setProgress] = useState<{ done: number; total: number }>();
   const [failures, setFailures] = useState<Record<string, string>>({});
@@ -127,17 +131,26 @@ export function StudioMarkingReview<Q extends AssessmentQuestionRecord>({ course
         const suggested = suggestedLessons.get(activity.id);
         const draft = validDraft(issue);
         const assessed = draft ? { ...activity, interactive: draft.interactive } : activity;
+        const upload = activities.find(item => item.uploadForActivityId === activity.id && item.responseType === "file" && item.materialId && byLesson.has(item.materialId));
+        const needsUpload = Boolean(lesson && activity.interactive && !upload && requestsPracticalEvidence(activity.instructions));
         return <details key={activity.id}><summary>{activity.title} <span className="review-assessment-status">{suggested ? `Suggested lesson: ${suggested.lesson.title}` : draft ? "AI questions ready" : reviewStatus(issue)}</span></summary>
           {lesson && <p>Lesson: {lesson.title}</p>}
           {suggested ? <p>{suggested.reason} Using this link keeps the existing questions or rubric.</p>
             : issue && !issue.lesson && <p>Studio couldn’t find a clear lesson match. Choose where this activity belongs.</p>}
           {issue && issue.lesson && !draft && <p>{issue.reasons[0]}</p>}
           {failures[activity.id] && <p role="alert">{failures[activity.id]}</p>}
+          {needsUpload && <p>This quiz mentions practical evidence but has no file submission. Add an upload task if learners must hand in this work.</p>}
+          {upload && <p>Practical evidence is submitted under <b>{upload.title}</b>.</p>}
           <p>{activity.instructions}</p><ActivityMarkingGuide activity={assessed}/>
           <div className="studio-inline-actions">
             {suggested && onUseLessonLinks && <button type="button" onClick={() => onUseLessonLinks([suggested])}>Use this lesson</button>}
             {onActivity && <button type="button" onClick={()=>onActivity(assessed)}>{!issue?.lesson && issue ? suggested ? "Change lesson" : "Choose lesson" : assessed.interactive ? "Edit lesson assessment" : "Review marking settings"}</button>}
+            {needsUpload && onAddUpload && uploadFor !== activity.id && <button type="button" onClick={() => setUploadFor(activity.id)}>Prepare upload task</button>}
           </div>
+          {needsUpload && lesson && onAddUpload && uploadFor === activity.id && <StudioActivityUpload key={activity.id} quiz={activity}
+            lesson={lesson} courseCode={courseCode} outcomes={outcomes} onCancel={() => setUploadFor("")} onAdd={draft => {
+              if (onAddUpload(activity, draft)) setUploadFor("");
+            }}/>}
         </details>;
       })}
     </section>

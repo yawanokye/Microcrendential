@@ -26,6 +26,7 @@ export type StructuredLearningActivity = {
   sectionId?: string;
   sectionTitle?: string;
   materialId?: string;
+  uploadForActivityId?: string;
   responseType?: "short_text" | "long_text" | "file" | "image" | "link";
   responseEntryMode?: "type" | "paste" | "either";
   correctAnswer?: string;
@@ -65,10 +66,11 @@ export function ensureStructuredLearningActivities(materials: CourseMaterialReco
         const a = asRecord(item);
         const lab = normalizeLearningLab(a.lab);
         const kind = lab ? "inline" : a.kind === "colab" || a.kind === "virtual_lab" ? a.kind : "inline";
+        const interactive = a.lti || lab ? undefined : normalizeInteractive(a.interactive);
         return {
           ...a,
           lab,
-          interactive: a.lti || lab ? undefined : normalizeInteractive(a.interactive),
+          interactive,
           lti: lab ? undefined : normalizeExternalActivity(a.lti),
           id: clip(a.id, 100) || `activity-${index + 1}`,
           kind,
@@ -78,10 +80,11 @@ export function ensureStructuredLearningActivities(materials: CourseMaterialReco
           gradingTiming: a.gradingTiming === "instant" ? "instant" : undefined,
           passMark: Math.min(100, Math.max(1, Number(a.passMark) || 60)),
           attemptsAllowed: Math.min(20, Math.max(1, Number(a.attemptsAllowed) || 3)),
+          uploadForActivityId: clip(a.uploadForActivityId, 100) || undefined,
           maxMark: Math.max(1, Number(a.maxMark) || 100),
-          responseType: lab ? "long_text" : ["short_text","long_text","file","image","link"].includes(String(a.responseType)) ? a.responseType as StructuredLearningActivity["responseType"] : "long_text",
+          responseType: lab || interactive ? "long_text" : ["short_text","long_text","file","image","link"].includes(String(a.responseType)) ? a.responseType as StructuredLearningActivity["responseType"] : "long_text",
           responseEntryMode: ["type","paste","either"].includes(String(a.responseEntryMode)) ? a.responseEntryMode as StructuredLearningActivity["responseEntryMode"] : "either",
-          gradingMode: lab ? "facilitator" : a.lti ? "lti" : normalizeInteractive(a.interactive) ? "rule" : ["facilitator","rule","ai_auto","ai_luna","ai_terra"].includes(String(a.gradingMode)) ? a.gradingMode as StructuredLearningActivity["gradingMode"] : "ai_auto",
+          gradingMode: lab ? "facilitator" : a.lti ? "lti" : interactive ? "rule" : ["facilitator","rule","ai_auto","ai_luna","ai_terra"].includes(String(a.gradingMode)) ? a.gradingMode as StructuredLearningActivity["gradingMode"] : "ai_auto",
         } as StructuredLearningActivity;
       })
     : [];

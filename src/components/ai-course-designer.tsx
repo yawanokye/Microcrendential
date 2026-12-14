@@ -162,8 +162,15 @@ export function AiCourseDesigner({currentDraft,hasSavedCourse=false,canSaveDraft
         </select></label>
         {material?.id && !materialIds.includes(material.id) && <p>This activity will be left out because its lesson wasn’t selected.</p>}
         {hasExistingActivity && <p>The saved activity for this lesson will stay in place.</p>}
-        <p>{a.instructions} · Pass {a.passMark}%</p>
+        <p>Pass {a.passMark}%</p>
+        {!written && <p>{a.instructions}</p>}
+        {written && <><label>Learner instructions<textarea value={a.instructions} maxLength={12000} onChange={e=>updateActivity(a.id,{instructions:e.target.value})}/></label>
+          <label>Learner submits<select value={a.responseType ?? "long_text"} onChange={e=>updateActivity(a.id,{responseType:e.target.value as typeof a.responseType})}>
+            <option value="long_text">A response in the portal</option><option value="file">A file upload</option><option value="image">An image upload</option>
+            {a.responseType === "link" && <option value="link">An evidence link</option>}{a.responseType === "short_text" && <option value="short_text">A short answer</option>}
+          </select></label></>}
         {written&&<label>Learner response<select value={a.responseType||"long_text"} onChange={e=>updateActivity(a.id,{responseType:e.target.value as typeof a.responseType})}><option value="long_text">Written response</option><option value="file">Upload a document</option><option value="image">Upload an image</option></select></label>}
+        {written && (a.responseType === "file" || a.responseType === "image") && <p>Learners will attach one file in the upload field inside this activity.</p>}
         <ActivityMarkingGuide activity={a} onRubricChange={written?rubric=>updateActivity(a.id,{rubric}):undefined}/>
         {a.interactive&&<ActivityApprovalPreview activity={a.interactive} maximum={a.maxMark??100}/>}
         {a.interactive&&material&&<details><summary>Review or edit lesson questions</summary><LessonAssessmentEditor key={material.id} proposalReview existing={a} lesson={material}
